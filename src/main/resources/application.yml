@@ -1,0 +1,75 @@
+server:
+  port: ${SERVER_PORT:8080}
+  servlet:
+    context-path: /api
+
+spring:
+  application:
+    name: orange-resume-java
+  profiles:
+    active: ${SPRING_PROFILES_ACTIVE:dev}
+  # 以 properties 格式加载根目录下的 .env.local，文件缺失时不影响启动
+  config:
+    import: optional:file:./.env.local[.properties]
+
+  datasource:
+    driver-class-name: com.mysql.cj.jdbc.Driver
+    url: ${DB_URL:jdbc:mysql://localhost:3306/orange_resume?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&useSSL=false&allowPublicKeyRetrieval=true}
+    username: ${DB_USERNAME:root}
+    password: ${DB_PASSWORD:}
+
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+      password: ${REDIS_PASSWORD:}
+      database: ${REDIS_DATABASE:0}
+      timeout: 3s
+
+  mail:
+    host: ${SMTP_HOST:smtp.qq.com}
+    port: ${SMTP_PORT:465}
+    username: ${SMTP_USER:}
+    password: ${SMTP_PASS:}
+    default-encoding: UTF-8
+    properties:
+      mail:
+        smtp:
+          auth: true
+          ssl:
+            enable: true
+
+  jackson:
+    time-zone: Asia/Shanghai
+
+mybatis-plus:
+  mapper-locations: classpath*:mapper/**/*.xml
+  type-aliases-package: com.orange.resume.pojo.entity
+  configuration:
+    map-underscore-to-camel-case: true
+  global-config:
+    banner: false
+    db-config:
+      id-type: auto
+
+springdoc:
+  api-docs:
+    path: /v3/api-docs
+  swagger-ui:
+    path: /docs
+    tags-sorter: alpha
+    operations-sorter: alpha
+
+# 业务自定义配置，后续阶段使用
+orange:
+  jwt:
+    secret: ${JWT_SECRET:orange-resume-mvp-jwt-secret-2026}
+    access-expires-seconds: ${JWT_ACCESS_EXPIRES_SECONDS:7200}
+    refresh-expires-seconds: ${JWT_REFRESH_EXPIRES_SECONDS:604800}
+  otp:
+    hmac-secret: ${OTP_HMAC_SECRET:}
+    code-ttl-seconds: 300
+    resend-cooldown-seconds: 60
+    max-attempts: 5
+  ai:
+    encryption-key: ${AI_CONFIG_ENCRYPTION_KEY:}
