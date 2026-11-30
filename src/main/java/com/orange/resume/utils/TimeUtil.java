@@ -27,6 +27,13 @@ public final class TimeUtil {
     }
 
     /**
+     * 毫秒时间戳转 LocalDateTime（UTC 字面值），null 返回 null
+     */
+    public static LocalDateTime fromEpochMilli(Long epochMilli) {
+        return epochMilli == null ? null : LocalDateTime.ofInstant(Instant.ofEpochMilli(epochMilli), ZoneOffset.UTC);
+    }
+
+    /**
      * 当前 UTC 时间，用于写入数据库
      */
     public static LocalDateTime nowUtc() {
