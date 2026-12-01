@@ -14,6 +14,7 @@ import com.orange.resume.pojo.vo.ResumeDuplicateVO;
 import com.orange.resume.pojo.vo.ResumeIdVO;
 import com.orange.resume.pojo.vo.ResumeSummaryVO;
 import com.orange.resume.pojo.vo.ResumeUpdateResultVO;
+import com.orange.resume.security.LoginUser;
 import com.orange.resume.service.ResumeService;
 import com.orange.resume.utils.TimeUtil;
 import lombok.RequiredArgsConstructor;
@@ -35,10 +36,10 @@ public class ResumeServiceImpl implements ResumeService {
     private final ObjectMapper objectMapper;
 
     @Override
-    public ResumeIdVO create(Integer userId, CreateResumeDTO dto) {
+    public ResumeIdVO create(CreateResumeDTO dto) {
         Resume resume = new Resume();
         resume.setId(dto.id() != null && !dto.id().isBlank() ? dto.id() : UUID.randomUUID().toString().substring(0, 8));
-        resume.setUserId(userId);
+        resume.setUserId(LoginUser.current().userId());
         resume.setTemplateId(dto.templateId());
         resume.setTitle(dto.title());
         resume.setContent(dto.content());
@@ -47,7 +48,8 @@ public class ResumeServiceImpl implements ResumeService {
     }
 
     @Override
-    public PageResult<ResumeSummaryVO> list(Integer userId) {
+    public PageResult<ResumeSummaryVO> list() {
+        Integer userId = LoginUser.current().userId();
         List<Resume> rows = resumeMapper.selectList(Wrappers.<Resume>lambdaQuery()
                 .eq(Resume::getUserId, userId)
                 .orderByDesc(Resume::getUpdatedAt));
@@ -63,8 +65,8 @@ public class ResumeServiceImpl implements ResumeService {
     }
 
     @Override
-    public Map<String, Object> detail(Integer userId, String resumeId) {
-        Resume resume = getResumeWithOwnerCheck(userId, resumeId);
+    public Map<String, Object> detail(String resumeId) {
+        Resume resume = getResumeWithOwnerCheck(resumeId);
         // content 平铺后覆盖元字段，与 Node spread 行为一致
         Map<String, Object> merged = new LinkedHashMap<>();
         if (resume.getContent() != null) {
@@ -79,8 +81,8 @@ public class ResumeServiceImpl implements ResumeService {
     }
 
     @Override
-    public ResumeUpdateResultVO update(Integer userId, String resumeId, UpdateResumeDTO dto) {
-        getResumeWithOwnerCheck(userId, resumeId);
+    public ResumeUpdateResultVO update(String resumeId, UpdateResumeDTO dto) {
+        getResumeWithOwnerCheck(resumeId);
 
         Resume update = new Resume();
         update.setId(resumeId);
@@ -98,28 +100,29 @@ public class ResumeServiceImpl implements ResumeService {
     }
 
     @Override
-    public void delete(Integer userId, String resumeId) {
-        getResumeWithOwnerCheck(userId, resumeId);
+    public void delete(String resumeId) {
+        getResumeWithOwnerCheck(resumeId);
         resumeMapper.deleteById(resumeId);
     }
 
     @Override
-    public void deleteBatch(Integer userId, List<String> ids) {
+    public void deleteBatch(List<String> ids) {
         if (ids == null || ids.isEmpty()) {
             throw new BizException(ErrorCode.BAD_REQUEST, "要删除的简历 ID 列表不能为空");
         }
+        Integer userId = LoginUser.current().userId();
         resumeMapper.delete(Wrappers.<Resume>lambdaQuery()
                 .eq(Resume::getUserId, userId)
                 .in(Resume::getId, ids));
     }
 
     @Override
-    public ResumeDuplicateVO duplicate(Integer userId, String resumeId) {
-        Resume source = getResumeWithOwnerCheck(userId, resumeId);
+    public ResumeDuplicateVO duplicate(String resumeId) {
+        Resume source = getResumeWithOwnerCheck(resumeId);
 
         Resume copy = new Resume();
         copy.setId(UUID.randomUUID().toString().substring(0, 8));
-        copy.setUserId(userId);
+        copy.setUserId(LoginUser.current().userId());
         copy.setTemplateId(source.getTemplateId());
         copy.setTitle(source.getTitle() + " 副本");
         copy.setContent(deepCopy(source.getContent()));
@@ -130,12 +133,12 @@ public class ResumeServiceImpl implements ResumeService {
     /**
      * 按 ID 读取并校验归属，不存在抛 40401，越权抛 40301
      */
-    private Resume getResumeWithOwnerCheck(Integer userId, String resumeId) {
+    private Resume getResumeWithOwnerCheck(String resumeId) {
         Resume resume = resumeMapper.selectById(resumeId);
         if (resume == null) {
             throw new BizException(ErrorCode.NOT_FOUND, "简历不存在");
         }
-        if (!resume.getUserId().equals(userId)) {
+        if (!resume.getUserId().equals(LoginUser.current().userId())) {
             throw new BizException(ErrorCode.FORBIDDEN, "无权限操作该简历");
         }
         return resume;

@@ -4,14 +4,12 @@ import com.orange.resume.common.result.Result;
 import com.orange.resume.pojo.dto.ChangePasswordDTO;
 import com.orange.resume.pojo.dto.SavePersonalArchiveDTO;
 import com.orange.resume.pojo.vo.PersonalArchiveVO;
-import com.orange.resume.security.LoginUser;
 import com.orange.resume.service.PersonalArchiveService;
 import com.orange.resume.service.UserService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
-import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
@@ -33,29 +31,27 @@ public class UserController {
 
     @Operation(summary = "注销账号（级联删除简历与 AI 数据）")
     @PostMapping("/delete")
-    public Result<Void> deleteAccount(@AuthenticationPrincipal LoginUser loginUser) {
-        userService.deleteAccount(loginUser.userId());
+    public Result<Void> deleteAccount() {
+        userService.deleteAccount();
         return Result.success();
     }
 
     @Operation(summary = "修改密码（改密后所有设备下线）")
     @PostMapping("/change-password")
-    public Result<Void> changePassword(@AuthenticationPrincipal LoginUser loginUser,
-                                       @Valid @RequestBody ChangePasswordDTO dto) {
-        userService.changePassword(loginUser.userId(), dto);
+    public Result<Void> changePassword(@Valid @RequestBody ChangePasswordDTO dto) {
+        userService.changePassword(dto);
         return Result.success();
     }
 
     @Operation(summary = "获取当前登录用户的个人档案")
     @GetMapping("/personal-archive")
-    public PersonalArchiveVO getPersonalArchive(@AuthenticationPrincipal LoginUser loginUser) {
-        return personalArchiveService.get(loginUser.userId());
+    public Result<PersonalArchiveVO> getPersonalArchive() {
+        return Result.success(personalArchiveService.get());
     }
 
     @Operation(summary = "全量创建或更新个人档案（幂等 upsert）")
     @PutMapping("/personal-archive")
-    public PersonalArchiveVO savePersonalArchive(@AuthenticationPrincipal LoginUser loginUser,
-                                                 @Valid @RequestBody SavePersonalArchiveDTO dto) {
-        return personalArchiveService.save(loginUser.userId(), dto);
+    public Result<PersonalArchiveVO> savePersonalArchive(@Valid @RequestBody SavePersonalArchiveDTO dto) {
+        return Result.success(personalArchiveService.save(dto));
     }
 }

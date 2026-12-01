@@ -1,16 +1,15 @@
 package com.orange.resume.controller;
 
+import com.orange.resume.common.result.Result;
 import com.orange.resume.pojo.dto.AnswerRequest;
 import com.orange.resume.pojo.dto.CreateInterviewDTO;
 import com.orange.resume.pojo.vo.InterviewListVO;
-import com.orange.resume.security.LoginUser;
 import com.orange.resume.service.InterviewService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.MediaType;
-import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -36,60 +35,52 @@ public class InterviewController {
 
     @Operation(summary = "创建面试会话")
     @PostMapping
-    public Map<String, Object> create(@AuthenticationPrincipal LoginUser loginUser,
-                                      @Valid @RequestBody CreateInterviewDTO dto) {
-        return interviewService.createInterview(loginUser.userId(), dto);
+    public Result<Map<String, Object>> create(@Valid @RequestBody CreateInterviewDTO dto) {
+        return Result.success(interviewService.createInterview(dto));
     }
 
     @Operation(summary = "面试列表（分页）")
     @GetMapping
-    public InterviewListVO list(@AuthenticationPrincipal LoginUser loginUser,
-                                @RequestParam(value = "page", defaultValue = "1") int page,
-                                @RequestParam(value = "pageSize", defaultValue = "20") int pageSize) {
-        return interviewService.listInterviews(loginUser.userId(), page, pageSize);
+    public Result<InterviewListVO> list(@RequestParam(value = "page", defaultValue = "1") int page,
+                                        @RequestParam(value = "pageSize", defaultValue = "20") int pageSize) {
+        return Result.success(interviewService.listInterviews(page, pageSize));
     }
 
     @Operation(summary = "面试详情（含题目、答案、评分）")
     @GetMapping("/{id}")
-    public Map<String, Object> detail(@AuthenticationPrincipal LoginUser loginUser,
-                                      @PathVariable("id") Long id) {
-        return interviewService.getInterview(loginUser.userId(), id);
+    public Result<Map<String, Object>> detail(@PathVariable("id") Long id) {
+        return Result.success(interviewService.getInterview(id));
     }
 
     @Operation(summary = "软删除面试")
     @DeleteMapping("/{id}")
-    public Map<String, Boolean> delete(@AuthenticationPrincipal LoginUser loginUser,
-                                       @PathVariable("id") Long id) {
-        interviewService.deleteInterview(loginUser.userId(), id);
-        return Map.of("success", true);
+    public Result<Map<String, Boolean>> delete(@PathVariable("id") Long id) {
+        interviewService.deleteInterview(id);
+        return Result.success(Map.of("success", true));
     }
 
     @Operation(summary = "（SSE 流式）开始面试，生成第一题")
     @PostMapping(value = "/{id}/start", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
-    public SseEmitter start(@AuthenticationPrincipal LoginUser loginUser,
-                            @PathVariable("id") Long id) {
-        return interviewService.startInterview(loginUser.userId(), id);
+    public SseEmitter start(@PathVariable("id") Long id) {
+        return interviewService.startInterview(id);
     }
 
     @Operation(summary = "提交当前题的回答（非流式）")
     @PostMapping("/{id}/answer")
-    public Map<String, Object> answer(@AuthenticationPrincipal LoginUser loginUser,
-                                      @PathVariable("id") Long id,
-                                      @Valid @RequestBody AnswerRequest dto) {
-        return interviewService.submitAnswer(loginUser.userId(), id, dto.content());
+    public Result<Map<String, Object>> answer(@PathVariable("id") Long id,
+                                              @Valid @RequestBody AnswerRequest dto) {
+        return Result.success(interviewService.submitAnswer(id, dto.content()));
     }
 
     @Operation(summary = "（SSE 流式）获取下一题或生成总结")
     @PostMapping(value = "/{id}/ask", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
-    public SseEmitter ask(@AuthenticationPrincipal LoginUser loginUser,
-                          @PathVariable("id") Long id) {
-        return interviewService.askNext(loginUser.userId(), id);
+    public SseEmitter ask(@PathVariable("id") Long id) {
+        return interviewService.askNext(id);
     }
 
     @Operation(summary = "（SSE 流式）提前结束面试，生成总结评分")
     @PostMapping(value = "/{id}/finish", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
-    public SseEmitter finish(@AuthenticationPrincipal LoginUser loginUser,
-                             @PathVariable("id") Long id) {
-        return interviewService.finishInterview(loginUser.userId(), id);
+    public SseEmitter finish(@PathVariable("id") Long id) {
+        return interviewService.finishInterview(id);
     }
 }

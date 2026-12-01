@@ -8,6 +8,7 @@ import com.orange.resume.common.result.ErrorCode;
 import com.orange.resume.mapper.UserMapper;
 import com.orange.resume.pojo.dto.ChangePasswordDTO;
 import com.orange.resume.pojo.entity.User;
+import com.orange.resume.security.LoginUser;
 import com.orange.resume.service.UserService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.redis.core.Cursor;
@@ -74,21 +75,23 @@ public class UserServiceImpl implements UserService {
     }
 
     @Override
-    public void updatePassword(Integer userId, String newPassword) {
+    public void updatePassword(User user, String newPassword) {
         User update = new User();
-        update.setId(userId);
+        update.setId(user.getId());
         update.setPasswordHash(passwordEncoder.encode(newPassword));
         userMapper.updateById(update);
     }
 
     @Override
-    public void deleteAccount(Integer userId) {
+    public void deleteAccount() {
+        Integer userId = LoginUser.current().userId();
         userMapper.deleteById(userId);
-        revokeAllTokens(userId);
+        revokeAllTokens();
     }
 
     @Override
-    public void changePassword(Integer userId, ChangePasswordDTO dto) {
+    public void changePassword(ChangePasswordDTO dto) {
+        Integer userId = LoginUser.current().userId();
         User user = userMapper.selectById(userId);
         if (user == null) {
             throw new BizException(ErrorCode.NOT_FOUND, "用户不存在");
@@ -96,16 +99,16 @@ public class UserServiceImpl implements UserService {
         if (!passwordEncoder.matches(dto.oldPassword(), user.getPasswordHash())) {
             throw new BizException(ErrorCode.USER_ALREADY_EXISTS, "旧密码错误");
         }
-        updatePassword(userId, dto.newPassword());
+        updatePassword(user, dto.newPassword());
         // 改密后踢掉所有设备
-        revokeAllTokens(userId);
+        revokeAllTokens();
     }
 
     /**
      * 扫描并删除 rt:{userId}:* 全部白名单
      */
-    private void revokeAllTokens(Integer userId) {
-        String pattern = String.format(RedisKeys.REFRESH_TOKEN_PATTERN, userId);
+    private void revokeAllTokens() {
+        String pattern = String.format(RedisKeys.REFRESH_TOKEN_PATTERN, LoginUser.current().userId());
         List<String> keys = new ArrayList<>();
         try (Cursor<String> cursor = redisTemplate.scan(
                 ScanOptions.scanOptions().match(pattern).count(100).build())) {

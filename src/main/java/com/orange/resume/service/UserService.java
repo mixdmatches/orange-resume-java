@@ -21,11 +21,11 @@ public interface UserService {
     User findById(Integer id);
 
     /** 重置为新的明文密码（内部做 bcrypt 哈希） */
-    void updatePassword(Integer userId, String newPassword);
+    void updatePassword(User user, String newPassword);
 
     /** 注销账号并清理所有 refreshToken 白名单 */
-    void deleteAccount(Integer userId);
+    void deleteAccount();
 
     /** 修改密码，旧密码错误返回 40003 */
-    void changePassword(Integer userId, ChangePasswordDTO dto);
+    void changePassword(ChangePasswordDTO dto);
 }

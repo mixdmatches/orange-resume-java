@@ -14,26 +14,26 @@ import java.util.List;
 public interface AiConfigService {
 
     /** 新增或更新服务商配置，返回 providerId */
-    String addOrUpdateAiConfig(Integer userId, CreateAiConfigDTO dto);
+    String addOrUpdateAiConfig(CreateAiConfigDTO dto);
 
     /** 获取全部服务商配置（apiKey 已解密） */
-    List<MaskedProviderVO> getAiConfig(Integer userId);
+    List<MaskedProviderVO> getAiConfig();
 
     /** 获取当前生效的 AI 调用凭证 */
-    AiCredentialsVO getCurrentAiConfig(Integer userId);
+    AiCredentialsVO getCurrentAiConfig();
 
     /** 解析生效凭证：指定 providerId 优先，否则用用户默认选中的服务商 */
-    AiCredentialsVO resolveCredentials(Integer userId, String providerId);
+    AiCredentialsVO resolveCredentials(String providerId);
 
     /** 解析用户当前选中的服务商 ID（未配置返回 null） */
-    String resolveSelectedProviderId(Integer userId);
+    String resolveSelectedProviderId();
 
     /** 删除服务商配置 */
-    void deleteAiConfig(Integer userId, String providerId);
+    void deleteAiConfig(String providerId);
 
     /** 获取选中服务商与润色提示词 */
-    SelModelAndPromptVO getSelModelAndPrompt(Integer userId);
+    SelModelAndPromptVO getSelModelAndPrompt();
 
     /** 更新选中服务商与润色提示词 */
-    void updateSelModelAndPrompt(Integer userId, SelModelAndPromptDTO dto);
+    void updateSelModelAndPrompt(SelModelAndPromptDTO dto);
 }

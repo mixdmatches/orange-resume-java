@@ -69,13 +69,13 @@ public class ChatStreamServiceImpl implements ChatStreamService {
     );
 
     @Override
-    public SseEmitter sendMessage(Integer userId, Long sessionId, SendMessageRequest dto) {
-        AiSession session = aiSessionService.findOwnedSession(userId, sessionId);
+    public SseEmitter sendMessage(Long sessionId, SendMessageRequest dto) {
+        AiSession session = aiSessionService.findOwnedSession(sessionId);
         if (!"chat".equals(session.getType())) {
             throw new BizException(ErrorCode.BAD_REQUEST, "该会话不是对话类型，无法发送消息");
         }
-        String providerId = aiConfigService.resolveSelectedProviderId(userId);
-        AiCredentialsVO cred = aiConfigService.resolveCredentials(userId, providerId);
+        String providerId = aiConfigService.resolveSelectedProviderId();
+        AiCredentialsVO cred = aiConfigService.resolveCredentials(providerId);
 
         // 落库：用户消息 + 会话 provider/model（首条消息改标题）
         boolean isFirst = DEFAULT_SESSION_TITLE.equals(session.getTitle());
@@ -106,12 +106,12 @@ public class ChatStreamServiceImpl implements ChatStreamService {
         List<AiModels.ChatMsg> messages = buildContext(sessionId, dto.resumeText());
         SseEmitter emitter = sseHelper.create();
         Long assistantMsgId = assistantMsg.getId();
-        sseHelper.execute(() -> runStream(emitter, userId, session, cred, providerId, messages, assistantMsgId));
+        sseHelper.execute(() -> runStream(emitter, session, cred, providerId, messages, assistantMsgId));
         return emitter;
     }
 
     /** 执行流式对话循环（可能多轮 tool-calling），推送 SSE 并收尾落库 */
-    private void runStream(SseEmitter emitter, Integer userId, AiSession session, AiCredentialsVO cred,
+    private void runStream(SseEmitter emitter, AiSession session, AiCredentialsVO cred,
                            String providerId, List<AiModels.ChatMsg> messages, Long assistantMsgId) {
         StringBuilder fullContent = new StringBuilder();
         List<ToolCallRecord> toolCallRecords = new ArrayList<>();
@@ -139,7 +139,7 @@ public class ChatStreamServiceImpl implements ChatStreamService {
                 for (ToolCallAccum tc : result.toolCalls()) {
                     if (cancelled.get()) return;
                     String argsJson = tc.arguments.toString();
-                    String output = executeTool(tc.name, argsJson, session, userId);
+                    String output = executeTool(tc.name, argsJson, session);
                     toolCallRecords.add(new ToolCallRecord(tc.name, parseArgs(argsJson), output));
                     ctx.add(new AiModels.ChatMsg("tool", output, tc.id, null));
                 }
@@ -222,12 +222,12 @@ public class ChatStreamServiceImpl implements ChatStreamService {
     }
 
     /** 执行模型请求的工具调用，返回工具输出文本 */
-    private String executeTool(String name, String argsJson, AiSession session, Integer userId) {
+    private String executeTool(String name, String argsJson, AiSession session) {
         try {
             JsonNode args = objectMapper.readTree(argsJson == null || argsJson.isBlank() ? "{}" : argsJson);
             return switch (name) {
-                case "get_resume" -> getResume(textOrNull(args, "resumeId"), session, userId);
-                case "list_resumes" -> listResumes(userId);
+                case "get_resume" -> getResume(textOrNull(args, "resumeId"), session);
+                case "list_resumes" -> listResumes(session);
                 default -> "未知工具";
             };
         } catch (Exception ex) {
@@ -236,13 +236,13 @@ public class ChatStreamServiceImpl implements ChatStreamService {
     }
 
     /** 获取一份简历的完整结构化内容（工具 get_resume） */
-    private String getResume(String resumeId, AiSession session, Integer userId) throws Exception {
+    private String getResume(String resumeId, AiSession session) throws Exception {
         String id = (resumeId == null || resumeId.isBlank()) ? session.getResumeId() : resumeId;
         if (id == null || id.isBlank()) {
             return "当前会话未绑定简历，请提示用户先选择一份简历";
         }
         Resume resume = resumeMapper.selectOne(Wrappers.<Resume>lambdaQuery()
-                .eq(Resume::getId, id).eq(Resume::getUserId, userId).last("LIMIT 1"));
+                .eq(Resume::getId, id).eq(Resume::getUserId, session.getUserId()).last("LIMIT 1"));
         if (resume == null) {
             return "未找到简历「" + id + "」";
         }
@@ -254,9 +254,9 @@ public class ChatStreamServiceImpl implements ChatStreamService {
     }
 
     /** 列出用户所有简历（工具 list_resumes） */
-    private String listResumes(Integer userId) throws Exception {
+    private String listResumes(AiSession session) throws Exception {
         List<Resume> rows = resumeMapper.selectList(Wrappers.<Resume>lambdaQuery()
-                .eq(Resume::getUserId, userId).orderByDesc(Resume::getUpdatedAt));
+                .eq(Resume::getUserId, session.getUserId()).orderByDesc(Resume::getUpdatedAt));
         List<Map<String, Object>> list = new ArrayList<>();
         for (Resume r : rows) {
             Map<String, Object> m = new HashMap<>();

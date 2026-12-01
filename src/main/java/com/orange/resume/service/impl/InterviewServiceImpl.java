@@ -15,6 +15,7 @@ import com.orange.resume.pojo.vo.InterviewListItemVO;
 import com.orange.resume.pojo.vo.InterviewListVO;
 import com.orange.resume.service.AiConfigService;
 import com.orange.resume.service.InterviewService;
+import com.orange.resume.security.LoginUser;
 import com.orange.resume.utils.SseHelper;
 import com.orange.resume.utils.TimeUtil;
 import lombok.RequiredArgsConstructor;
@@ -50,7 +51,8 @@ public class InterviewServiceImpl implements InterviewService {
 
     @Override
     @Transactional
-    public Map<String, Object> createInterview(Integer userId, CreateInterviewDTO dto) {
+    public Map<String, Object> createInterview(CreateInterviewDTO dto) {
+        Integer userId = LoginUser.current().userId();
         String title = dto.jobTitle() != null && !dto.jobTitle().isBlank()
                 ? dto.jobTitle() + " 面试" : "面试 - 我的简历";
 
@@ -78,7 +80,8 @@ public class InterviewServiceImpl implements InterviewService {
     }
 
     @Override
-    public InterviewListVO listInterviews(Integer userId, int page, int pageSize) {
+    public InterviewListVO listInterviews(int page, int pageSize) {
+        Integer userId = LoginUser.current().userId();
         var query = Wrappers.<AiSession>lambdaQuery()
                 .eq(AiSession::getUserId, userId)
                 .eq(AiSession::getType, "interview")
@@ -108,8 +111,8 @@ public class InterviewServiceImpl implements InterviewService {
     }
 
     @Override
-    public Map<String, Object> getInterview(Integer userId, Long id) {
-        AiSession session = requireOwnedSession(userId, id);
+    public Map<String, Object> getInterview(Long id) {
+        AiSession session = requireOwnedSession(id);
         InterviewSession interview = interviewMapper.selectById(id);
         List<AiSessionMessage> messages = messageMapper.selectList(
                 Wrappers.<AiSessionMessage>lambdaQuery()
@@ -164,8 +167,8 @@ public class InterviewServiceImpl implements InterviewService {
     }
 
     @Override
-    public void deleteInterview(Integer userId, Long id) {
-        requireOwnedSession(userId, id);
+    public void deleteInterview(Long id) {
+        requireOwnedSession(id);
         AiSession session = new AiSession();
         session.setId(id);
         session.setStatus(DELETED);
@@ -175,12 +178,12 @@ public class InterviewServiceImpl implements InterviewService {
     // ===================== AI 流程状态机 =====================
 
     @Override
-    public SseEmitter startInterview(Integer userId, Long id) {
-        InterviewCtx ctx = findOwnedInterview(userId, id);
+    public SseEmitter startInterview(Long id) {
+        InterviewCtx ctx = findOwnedInterview(id);
         if (!"created".equals(ctx.interview().getCurrentStep())) {
             throw new BizException(ErrorCode.BAD_REQUEST, "面试已开始，请继续作答");
         }
-        AiCredentialsVO cred = aiConfigService.resolveCredentials(userId, ctx.session().getProviderId());
+        AiCredentialsVO cred = aiConfigService.resolveCredentials(ctx.session().getProviderId());
 
         InterviewSession upd = new InterviewSession();
         upd.setSessionId(id);
@@ -193,8 +196,8 @@ public class InterviewServiceImpl implements InterviewService {
     }
 
     @Override
-    public Map<String, Object> submitAnswer(Integer userId, Long id, String content) {
-        InterviewCtx ctx = findOwnedInterview(userId, id);
+    public Map<String, Object> submitAnswer(Long id, String content) {
+        InterviewCtx ctx = findOwnedInterview(id);
         InterviewSession interview = ctx.interview();
         if (!"waiting_answer".equals(interview.getCurrentStep())) {
             throw new BizException(ErrorCode.BAD_REQUEST, "当前没有待回答的题目");
@@ -209,9 +212,9 @@ public class InterviewServiceImpl implements InterviewService {
     }
 
     @Override
-    public SseEmitter askNext(Integer userId, Long id) {
-        InterviewCtx ctx = findOwnedInterview(userId, id);
-        AiCredentialsVO cred = aiConfigService.resolveCredentials(userId, ctx.session().getProviderId());
+    public SseEmitter askNext(Long id) {
+        InterviewCtx ctx = findOwnedInterview(id);
+        AiCredentialsVO cred = aiConfigService.resolveCredentials(ctx.session().getProviderId());
         SseEmitter emitter = sseHelper.create();
         InterviewSession interview = ctx.interview();
         int currentRound = interview.getCurrentRound() == null ? 0 : interview.getCurrentRound();
@@ -224,9 +227,9 @@ public class InterviewServiceImpl implements InterviewService {
     }
 
     @Override
-    public SseEmitter finishInterview(Integer userId, Long id) {
-        InterviewCtx ctx = findOwnedInterview(userId, id);
-        AiCredentialsVO cred = aiConfigService.resolveCredentials(userId, ctx.session().getProviderId());
+    public SseEmitter finishInterview(Long id) {
+        InterviewCtx ctx = findOwnedInterview(id);
+        AiCredentialsVO cred = aiConfigService.resolveCredentials(ctx.session().getProviderId());
         SseEmitter emitter = sseHelper.create();
         sseHelper.execute(() -> summarize(emitter, ctx, cred));
         return emitter;
@@ -305,8 +308,8 @@ public class InterviewServiceImpl implements InterviewService {
     // ===================== 流程辅助 =====================
 
     /** 校验会话归属 + 面试类型 + 未结束，返回会话与面试扩展 */
-    private InterviewCtx findOwnedInterview(Integer userId, Long id) {
-        AiSession session = requireOwnedSession(userId, id);
+    private InterviewCtx findOwnedInterview(Long id) {
+        AiSession session = requireOwnedSession(id);
         if (!"interview".equals(session.getType())) {
             throw new BizException(ErrorCode.BAD_REQUEST, "该会话不是面试会话");
         }
@@ -401,9 +404,10 @@ public class InterviewServiceImpl implements InterviewService {
 
     // ===================== 原有辅助 =====================
 
-    private AiSession requireOwnedSession(Integer userId, Long id) {
+    private AiSession requireOwnedSession(Long id) {
         AiSession session = sessionMapper.selectById(id);
-        if (session == null || !session.getUserId().equals(userId) || DELETED.equals(session.getStatus())) {
+        if (session == null || !session.getUserId().equals(LoginUser.current().userId())
+                || DELETED.equals(session.getStatus())) {
             throw new BizException(ErrorCode.NOT_FOUND, "面试不存在");
         }
         return session;

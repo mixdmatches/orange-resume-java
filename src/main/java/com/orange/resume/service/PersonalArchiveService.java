@@ -9,8 +9,8 @@ import com.orange.resume.pojo.vo.PersonalArchiveVO;
 public interface PersonalArchiveService {
 
     /** 获取当前用户的档案，未创建时返回空档案 */
-    PersonalArchiveVO get(Integer userId);
+    PersonalArchiveVO get();
 
     /** 全量创建或更新档案（version 乐观锁检测并发修改） */
-    PersonalArchiveVO save(Integer userId, SavePersonalArchiveDTO dto);
+    PersonalArchiveVO save(SavePersonalArchiveDTO dto);
 }

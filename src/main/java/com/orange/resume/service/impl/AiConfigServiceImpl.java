@@ -13,6 +13,7 @@ import com.orange.resume.pojo.entity.AiProvider;
 import com.orange.resume.pojo.vo.AiCredentialsVO;
 import com.orange.resume.pojo.vo.MaskedProviderVO;
 import com.orange.resume.pojo.vo.SelModelAndPromptVO;
+import com.orange.resume.security.LoginUser;
 import com.orange.resume.service.AiConfigService;
 import com.orange.resume.utils.AesUtil;
 import lombok.RequiredArgsConstructor;
@@ -35,7 +36,8 @@ public class AiConfigServiceImpl implements AiConfigService {
     private final AiProperties aiProperties;
 
     @Override
-    public String addOrUpdateAiConfig(Integer userId, CreateAiConfigDTO dto) {
+    public String addOrUpdateAiConfig(CreateAiConfigDTO dto) {
+        Integer userId = LoginUser.current().userId();
         if (dto.apiKeyEnc() == null || dto.apiKeyEnc().isBlank()) {
             throw new BizException(ErrorCode.BAD_REQUEST, "API Key 不能为空");
         }
@@ -71,7 +73,8 @@ public class AiConfigServiceImpl implements AiConfigService {
     }
 
     @Override
-    public List<MaskedProviderVO> getAiConfig(Integer userId) {
+    public List<MaskedProviderVO> getAiConfig() {
+        Integer userId = LoginUser.current().userId();
         List<AiProvider> rows = providerMapper.selectList(Wrappers.<AiProvider>lambdaQuery()
                 .eq(AiProvider::getUserId, userId)
                 .orderByAsc(AiProvider::getProviderId));
@@ -85,12 +88,13 @@ public class AiConfigServiceImpl implements AiConfigService {
     }
 
     @Override
-    public AiCredentialsVO getCurrentAiConfig(Integer userId) {
-        return resolveCredentials(userId, null);
+    public AiCredentialsVO getCurrentAiConfig() {
+        return resolveCredentials(null);
     }
 
     @Override
-    public AiCredentialsVO resolveCredentials(Integer userId, String providerId) {
+    public AiCredentialsVO resolveCredentials(String providerId) {
+        Integer userId = LoginUser.current().userId();
         String finalProviderId = providerId;
         if (finalProviderId == null || finalProviderId.isBlank()) {
             AiPreference preference = preferenceMapper.selectById(userId);
@@ -107,7 +111,8 @@ public class AiConfigServiceImpl implements AiConfigService {
     }
 
     @Override
-    public String resolveSelectedProviderId(Integer userId) {
+    public String resolveSelectedProviderId() {
+        Integer userId = LoginUser.current().userId();
         AiPreference preference = preferenceMapper.selectById(userId);
         return preference == null ? null : preference.getSelectedProviderId();
     }
@@ -137,14 +142,16 @@ public class AiConfigServiceImpl implements AiConfigService {
     }
 
     @Override
-    public void deleteAiConfig(Integer userId, String providerId) {
+    public void deleteAiConfig(String providerId) {
+        Integer userId = LoginUser.current().userId();
         providerMapper.delete(Wrappers.<AiProvider>lambdaQuery()
                 .eq(AiProvider::getUserId, userId)
                 .eq(AiProvider::getProviderId, providerId));
     }
 
     @Override
-    public SelModelAndPromptVO getSelModelAndPrompt(Integer userId) {
+    public SelModelAndPromptVO getSelModelAndPrompt() {
+        Integer userId = LoginUser.current().userId();
         AiPreference preference = preferenceMapper.selectById(userId);
         return new SelModelAndPromptVO(
                 preference == null ? "" : (preference.getSelectedProviderId() == null ? "" : preference.getSelectedProviderId()),
@@ -153,7 +160,8 @@ public class AiConfigServiceImpl implements AiConfigService {
     }
 
     @Override
-    public void updateSelModelAndPrompt(Integer userId, SelModelAndPromptDTO dto) {
+    public void updateSelModelAndPrompt(SelModelAndPromptDTO dto) {
+        Integer userId = LoginUser.current().userId();
         AiPreference exist = preferenceMapper.selectById(userId);
         if (exist == null) {
             AiPreference created = new AiPreference();

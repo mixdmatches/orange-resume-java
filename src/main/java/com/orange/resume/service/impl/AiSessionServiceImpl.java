@@ -16,6 +16,7 @@ import com.orange.resume.pojo.vo.MessageVO;
 import com.orange.resume.pojo.vo.SessionInterviewVO;
 import com.orange.resume.pojo.vo.SessionListVO;
 import com.orange.resume.pojo.vo.SessionVO;
+import com.orange.resume.security.LoginUser;
 import com.orange.resume.service.AiSessionService;
 import com.orange.resume.utils.TimeUtil;
 import lombok.RequiredArgsConstructor;
@@ -38,9 +39,9 @@ public class AiSessionServiceImpl implements AiSessionService {
     private final InterviewSessionMapper interviewMapper;
 
     @Override
-    public SessionVO createSession(Integer userId, CreateSessionDTO dto) {
+    public SessionVO createSession(CreateSessionDTO dto) {
         AiSession session = new AiSession();
-        session.setUserId(userId);
+        session.setUserId(LoginUser.current().userId());
         session.setResumeId(dto.resumeId());
         session.setType(dto.type());
         session.setTitle(dto.title() == null || dto.title().isBlank() ? DEFAULT_TITLE : dto.title().trim());
@@ -52,7 +53,8 @@ public class AiSessionServiceImpl implements AiSessionService {
     }
 
     @Override
-    public SessionListVO listSessions(Integer userId, String resumeId, String type, int page, int pageSize) {
+    public SessionListVO listSessions(String resumeId, String type, int page, int pageSize) {
+        Integer userId = LoginUser.current().userId();
         var query = Wrappers.<AiSession>lambdaQuery()
                 .eq(AiSession::getUserId, userId)
                 .eq(AiSession::getResumeId, resumeId)
@@ -77,7 +79,8 @@ public class AiSessionServiceImpl implements AiSessionService {
     }
 
     @Override
-    public List<SessionVO> listAllChatSessions(Integer userId, String resumeId) {
+    public List<SessionVO> listAllChatSessions(String resumeId) {
+        Integer userId = LoginUser.current().userId();
         List<AiSession> rows = sessionMapper.selectList(Wrappers.<AiSession>lambdaQuery()
                 .eq(AiSession::getUserId, userId)
                 .eq(AiSession::getResumeId, resumeId)
@@ -90,18 +93,18 @@ public class AiSessionServiceImpl implements AiSessionService {
     }
 
     @Override
-    public SessionVO getSession(Integer userId, Long id) {
-        AiSession session = findOwnedSession(userId, id);
+    public SessionVO getSession(Long id) {
+        AiSession session = findOwnedSession(id);
         InterviewSession interview = interviewMapper.selectById(id);
         return toSessionVO(session, null, interview);
     }
 
     @Override
-    public SessionVO updateSession(Integer userId, Long id, UpdateSessionDTO dto) {
+    public SessionVO updateSession(Long id, UpdateSessionDTO dto) {
         if ((dto.title() == null || dto.title().isBlank()) && (dto.status() == null || dto.status().isBlank())) {
             throw new BizException(ErrorCode.BAD_REQUEST, "至少提供 title 或 status 中的一个更新字段");
         }
-        AiSession session = findOwnedSession(userId, id);
+        AiSession session = findOwnedSession(id);
         if (dto.title() != null && !dto.title().isBlank()) {
             session.setTitle(dto.title().trim());
         }
@@ -114,8 +117,8 @@ public class AiSessionServiceImpl implements AiSessionService {
     }
 
     @Override
-    public void deleteSession(Integer userId, Long id) {
-        findOwnedSession(userId, id);
+    public void deleteSession(Long id) {
+        findOwnedSession(id);
         AiSession session = new AiSession();
         session.setId(id);
         session.setStatus(DELETED);
@@ -123,8 +126,8 @@ public class AiSessionServiceImpl implements AiSessionService {
     }
 
     @Override
-    public MessageListVO listMessages(Integer userId, Long id, Long beforeId, int limit) {
-        findOwnedSession(userId, id);
+    public MessageListVO listMessages(Long id, Long beforeId, int limit) {
+        findOwnedSession(id);
         var query = Wrappers.<AiSessionMessage>lambdaQuery()
                 .eq(AiSessionMessage::getSessionId, id)
                 .lt(beforeId != null, AiSessionMessage::getId, beforeId)
@@ -144,7 +147,8 @@ public class AiSessionServiceImpl implements AiSessionService {
      * 校验会话归属与状态，不存在/已删除抛 40401
      */
     @Override
-    public AiSession findOwnedSession(Integer userId, Long id) {
+    public AiSession findOwnedSession(Long id) {
+        Integer userId = LoginUser.current().userId();
         AiSession session = sessionMapper.selectById(id);
         if (session == null || !session.getUserId().equals(userId) || DELETED.equals(session.getStatus())) {
             throw new BizException(ErrorCode.NOT_FOUND, "会话不存在");

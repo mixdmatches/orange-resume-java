@@ -21,6 +21,7 @@ import com.orange.resume.pojo.vo.JobApplicationStageDurationVO;
 import com.orange.resume.pojo.vo.JobApplicationStatsVO;
 import com.orange.resume.pojo.vo.JobApplicationStatusCountVO;
 import com.orange.resume.pojo.vo.JobApplicationVO;
+import com.orange.resume.security.LoginUser;
 import com.orange.resume.service.JobApplicationService;
 import com.orange.resume.utils.TimeUtil;
 import lombok.RequiredArgsConstructor;
@@ -55,16 +56,15 @@ public class JobApplicationServiceImpl implements JobApplicationService {
 
     /**
      * 新增投递记录（幂等）
-     * @param userId 当前登录用户 ID
      * @param dto    投递信息
      * @return 新建的投递卡片；重复提交时返回已存在的投递卡片
      */
     @Override
-    public JobApplicationVO create(Integer userId, CreateJobApplicationDTO dto) {
+    public JobApplicationVO create(CreateJobApplicationDTO dto) {
         try {
-            return transactionTemplate.execute(status -> doCreate(userId, dto));
+            return transactionTemplate.execute(status -> doCreate(dto));
         } catch (DuplicateKeyException e) {
-            JobApplication existing = findExisting(userId, dto);
+            JobApplication existing = findExisting(dto);
             if (existing == null) {
                 throw new BizException(ErrorCode.USER_ALREADY_EXISTS, "该投递记录已存在");
             }
@@ -75,7 +75,8 @@ public class JobApplicationServiceImpl implements JobApplicationService {
     /**
      * 实际落库逻辑，由 create 包裹在事务中调用
      */
-    private JobApplicationVO doCreate(Integer userId, CreateJobApplicationDTO dto) {
+    private JobApplicationVO doCreate(CreateJobApplicationDTO dto) {
+        Integer userId = LoginUser.current().userId();
         JobApplicationStatus status = dto.status() == null || dto.status().isBlank()
                 ? JobApplicationStatus.APPLIED
                 : JobApplicationStatus.of(dto.status());
@@ -113,10 +114,10 @@ public class JobApplicationServiceImpl implements JobApplicationService {
     /**
      * 按去重键回查已存在的投递记录，日期按天比较以对齐唯一索引
      */
-    private JobApplication findExisting(Integer userId, CreateJobApplicationDTO dto) {
+    private JobApplication findExisting(CreateJobApplicationDTO dto) {
         LocalDateTime appliedAt = resolveAppliedAt(dto);
         return applicationMapper.selectOne(Wrappers.<JobApplication>lambdaQuery()
-                .eq(JobApplication::getUserId, userId)
+                .eq(JobApplication::getUserId, LoginUser.current().userId())
                 .eq(JobApplication::getCompany, dto.company().trim())
                 .eq(JobApplication::getJobTitle, dto.jobTitle().trim())
                 .apply("DATE(appliedAt) = DATE({0})", appliedAt)
@@ -133,29 +134,27 @@ public class JobApplicationServiceImpl implements JobApplicationService {
     /**
      * 查询当前用户投递列表
      *
-     * @param userId    当前登录用户 ID
      * @param staleDays 无进展提醒阈值（天），非法值回落默认 14 天
      * @return 投递卡片列表
      */
     @Override
-    public List<JobApplicationVO> list(Integer userId, int staleDays) {
+    public List<JobApplicationVO> list(int staleDays) {
         LocalDateTime now = TimeUtil.nowUtc();
         int threshold = normalizeStaleDays(staleDays);
-        return selectByUser(userId).stream()
+        return selectByCurrentUser().stream()
                 .map(app -> toVO(app, now, threshold))
                 .toList();
     }
 
     /**
      * 查询投递详情
-     * @param userId    当前登录用户 ID
      * @param id        投递记录 ID
      * @param staleDays 无进展提醒阈值（天）
      * @return 投递卡片与时间线
      */
     @Override
-    public JobApplicationDetailVO detail(Integer userId, Long id, int staleDays) {
-        JobApplication app = getWithOwnerCheck(userId, id);
+    public JobApplicationDetailVO detail(Long id, int staleDays) {
+        JobApplication app = getWithOwnerCheck(id);
         int threshold = normalizeStaleDays(staleDays);
         LocalDateTime now = TimeUtil.nowUtc();
         List<JobApplicationEvent> events = eventMapper.selectList(Wrappers.<JobApplicationEvent>lambdaQuery()
@@ -173,15 +172,15 @@ public class JobApplicationServiceImpl implements JobApplicationService {
 
     /**
      * 更新投递基础信息
-     * @param userId 当前登录用户 ID
      * @param id     投递记录 ID
      * @param dto    待更新字段
      * @return 更新后的投递卡片
      */
     @Override
     @Transactional
-    public JobApplicationVO update(Integer userId, Long id, UpdateJobApplicationDTO dto) {
-        getWithOwnerCheck(userId, id);
+    public JobApplicationVO update(Long id, UpdateJobApplicationDTO dto) {
+        getWithOwnerCheck(id);
+        Integer userId = LoginUser.current().userId();
 
         JobApplication patch = new JobApplication();
         patch.setId(id);
@@ -223,15 +222,14 @@ public class JobApplicationServiceImpl implements JobApplicationService {
 
     /**
      * 变更投递状态
-     * @param userId 当前登录用户 ID
      * @param id     投递记录 ID
      * @param dto    目标状态与备注
      * @return 变更后的投递卡片
      */
     @Override
     @Transactional
-    public JobApplicationVO changeStatus(Integer userId, Long id, UpdateJobApplicationStatusDTO dto) {
-        JobApplication app = getWithOwnerCheck(userId, id);
+    public JobApplicationVO changeStatus(Long id, UpdateJobApplicationStatusDTO dto) {
+        JobApplication app = getWithOwnerCheck(id);
         JobApplicationStatus target = JobApplicationStatus.of(dto.status());
         String fromStatus = app.getStatus();
         if (target.getCode().equals(fromStatus)) {
@@ -256,13 +254,12 @@ public class JobApplicationServiceImpl implements JobApplicationService {
 
     /**
      * 删除投递记录
-     * @param userId 当前登录用户 ID
      * @param id     投递记录 ID
      */
     @Override
     @Transactional
-    public void delete(Integer userId, Long id) {
-        getWithOwnerCheck(userId, id);
+    public void delete(Long id) {
+        getWithOwnerCheck(id);
         applicationMapper.deleteById(id);
         eventMapper.delete(Wrappers.<JobApplicationEvent>lambdaQuery()
                 .eq(JobApplicationEvent::getApplicationId, id));
@@ -270,15 +267,14 @@ public class JobApplicationServiceImpl implements JobApplicationService {
 
     /**
      * 获取看板视图
-     * @param userId    当前登录用户 ID
      * @param staleDays 无进展提醒阈值（天）
      * @return 看板数据（各状态列 + 汇总计数）
      */
     @Override
-    public JobApplicationBoardVO board(Integer userId, int staleDays) {
+    public JobApplicationBoardVO board(int staleDays) {
         int threshold = normalizeStaleDays(staleDays);
         LocalDateTime now = TimeUtil.nowUtc();
-        List<JobApplicationVO> all = selectByUser(userId).stream()
+        List<JobApplicationVO> all = selectByCurrentUser().stream()
                 .map(app -> toVO(app, now, threshold))
                 .toList();
 
@@ -303,13 +299,13 @@ public class JobApplicationServiceImpl implements JobApplicationService {
 
     /**
      * 统计面板
-     * @param userId    当前登录用户 ID
      * @param staleDays 无进展提醒阈值（天），当前未参与统计计算
      * @return 统计数据（各状态数量、转化率、平均响应天数、各阶段停留时长）
      */
     @Override
-    public JobApplicationStatsVO stats(Integer userId, int staleDays) {
-        List<JobApplication> apps = selectByUser(userId);
+    public JobApplicationStatsVO stats(int staleDays) {
+        Integer userId = LoginUser.current().userId();
+        List<JobApplication> apps = selectByCurrentUser();
         List<JobApplicationEvent> events = eventMapper.selectList(Wrappers.<JobApplicationEvent>lambdaQuery()
                 .eq(JobApplicationEvent::getUserId, userId)
                 .orderByAsc(JobApplicationEvent::getOccurredAt)
@@ -391,9 +387,9 @@ public class JobApplicationServiceImpl implements JobApplicationService {
     /**
      * 按用户查询投递记录，按投递时间倒序；同一时间以 ID 倒序兜底，保证排序稳定
      */
-    private List<JobApplication> selectByUser(Integer userId) {
+    private List<JobApplication> selectByCurrentUser() {
         return applicationMapper.selectList(Wrappers.<JobApplication>lambdaQuery()
-                .eq(JobApplication::getUserId, userId)
+                .eq(JobApplication::getUserId, LoginUser.current().userId())
                 .orderByDesc(JobApplication::getAppliedAt)
                 .orderByDesc(JobApplication::getId));
     }
@@ -401,12 +397,12 @@ public class JobApplicationServiceImpl implements JobApplicationService {
     /**
      * 按 ID 读取并校验归属，不存在抛 40401，越权抛 40301
      */
-    private JobApplication getWithOwnerCheck(Integer userId, Long id) {
+    private JobApplication getWithOwnerCheck(Long id) {
         JobApplication app = applicationMapper.selectById(id);
         if (app == null) {
             throw new BizException(ErrorCode.NOT_FOUND, "投递记录不存在");
         }
-        if (!app.getUserId().equals(userId)) {
+        if (!app.getUserId().equals(LoginUser.current().userId())) {
             throw new BizException(ErrorCode.FORBIDDEN, "无权限操作该投递记录");
         }
         return app;

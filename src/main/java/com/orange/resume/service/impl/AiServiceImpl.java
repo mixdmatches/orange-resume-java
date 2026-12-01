@@ -47,8 +47,8 @@ public class AiServiceImpl implements AiService {
     private final SseHelper sseHelper;
 
     @Override
-    public Map<String, Boolean> testConnection(Integer userId, TestConnectionRequest dto) {
-        var cred = aiConfigService.resolveCredentials(userId, dto.providerId());
+    public Map<String, Boolean> testConnection(TestConnectionRequest dto) {
+        var cred = aiConfigService.resolveCredentials(dto.providerId());
         var messages = List.of(
                 new AiModels.ChatMsg("system", AiPrompts.CONNECTION_TEST_SYSTEM),
                 new AiModels.ChatMsg("user", "ping")
@@ -59,8 +59,8 @@ public class AiServiceImpl implements AiService {
     }
 
     @Override
-    public GrammarCheckResultVO checkGrammar(Integer userId, GrammarCheckRequest dto) {
-        var cred = aiConfigService.resolveCredentials(userId, null);
+    public GrammarCheckResultVO checkGrammar(GrammarCheckRequest dto) {
+        var cred = aiConfigService.resolveCredentials(null);
         var messages = List.of(
                 new AiModels.ChatMsg("system", AiPrompts.CHECK_GRAMMAR_SYSTEM),
                 new AiModels.ChatMsg("user", PromptTemplate.render(AiPrompts.CHECK_GRAMMAR_HUMAN,
@@ -71,8 +71,8 @@ public class AiServiceImpl implements AiService {
     }
 
     @Override
-    public ResumeScoreResultVO scoreResume(Integer userId, ResumeScoreRequest dto) {
-        var cred = aiConfigService.resolveCredentials(userId, null);
+    public ResumeScoreResultVO scoreResume(ResumeScoreRequest dto) {
+        var cred = aiConfigService.resolveCredentials(null);
         var messages = List.of(
                 new AiModels.ChatMsg("system", AiPrompts.SCORE_RESUME_SYSTEM),
                 new AiModels.ChatMsg("user", PromptTemplate.render(AiPrompts.SCORE_RESUME_HUMAN,
@@ -83,8 +83,8 @@ public class AiServiceImpl implements AiService {
     }
 
     @Override
-    public JobMatchResultVO analyzeJobMatch(Integer userId, JobMatchRequest dto) {
-        var cred = aiConfigService.resolveCredentials(userId, null);
+    public JobMatchResultVO analyzeJobMatch(JobMatchRequest dto) {
+        var cred = aiConfigService.resolveCredentials(null);
         var messages = List.of(
                 new AiModels.ChatMsg("system", AiPrompts.JOB_MATCH_SYSTEM),
                 new AiModels.ChatMsg("user", PromptTemplate.render(AiPrompts.JOB_MATCH_HUMAN,
@@ -95,8 +95,8 @@ public class AiServiceImpl implements AiService {
     }
 
     @Override
-    public SelfIntroResultVO selfIntro(Integer userId, SelfIntroRequest dto) {
-        var cred = aiConfigService.resolveCredentials(userId, null);
+    public SelfIntroResultVO selfIntro(SelfIntroRequest dto) {
+        var cred = aiConfigService.resolveCredentials(null);
         var opts = dto.options();
         int duration = opts.duration() == null ? 1 : opts.duration();
         int wordCount = duration * 220;
@@ -116,8 +116,8 @@ public class AiServiceImpl implements AiService {
     }
 
     @Override
-    public SseEmitter pdfToJsonStream(Integer userId, PdfToJsonRequest dto) {
-        var cred = aiConfigService.resolveCredentials(userId, null);
+    public SseEmitter pdfToJsonStream(PdfToJsonRequest dto) {
+        var cred = aiConfigService.resolveCredentials(null);
         SseEmitter emitter = sseHelper.create();
         sseHelper.execute(() -> {
             try {

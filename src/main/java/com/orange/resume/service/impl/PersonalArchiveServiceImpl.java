@@ -11,6 +11,7 @@ import com.orange.resume.pojo.dto.PersonalArchiveEducationDTO;
 import com.orange.resume.pojo.dto.SavePersonalArchiveDTO;
 import com.orange.resume.pojo.entity.PersonalArchive;
 import com.orange.resume.pojo.vo.PersonalArchiveVO;
+import com.orange.resume.security.LoginUser;
 import com.orange.resume.service.PersonalArchiveService;
 import com.orange.resume.utils.TimeUtil;
 import lombok.RequiredArgsConstructor;
@@ -33,8 +34,8 @@ public class PersonalArchiveServiceImpl implements PersonalArchiveService {
     private final ObjectMapper objectMapper;
 
     @Override
-    public PersonalArchiveVO get(Integer userId) {
-        PersonalArchive entity = findByUserId(userId);
+    public PersonalArchiveVO get() {
+        PersonalArchive entity = findCurrentUserArchive();
         if (entity == null) {
             return emptyVO();
         }
@@ -42,10 +43,10 @@ public class PersonalArchiveServiceImpl implements PersonalArchiveService {
     }
 
     @Override
-    public PersonalArchiveVO save(Integer userId, SavePersonalArchiveDTO dto) {
+    public PersonalArchiveVO save(SavePersonalArchiveDTO dto) {
         validateEducationIds(dto);
 
-        PersonalArchive current = findByUserId(userId);
+        PersonalArchive current = findCurrentUserArchive();
 
         if (current == null) {
             // 首次保存：客户端版本号必须为 0
@@ -53,7 +54,7 @@ public class PersonalArchiveServiceImpl implements PersonalArchiveService {
                 throw conflict();
             }
             PersonalArchive entity = new PersonalArchive();
-            entity.setUserId(userId);
+            entity.setUserId(LoginUser.current().userId());
             applyPayload(entity, dto);
             entity.setVersion(1);
             archiveMapper.insert(entity);
@@ -74,9 +75,9 @@ public class PersonalArchiveServiceImpl implements PersonalArchiveService {
         return toVO(archiveMapper.selectById(current.getId()));
     }
 
-    private PersonalArchive findByUserId(Integer userId) {
+    private PersonalArchive findCurrentUserArchive() {
         return archiveMapper.selectOne(Wrappers.<PersonalArchive>lambdaQuery()
-                .eq(PersonalArchive::getUserId, userId)
+                .eq(PersonalArchive::getUserId, LoginUser.current().userId())
                 .last("LIMIT 1"));
     }
 

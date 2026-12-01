@@ -12,6 +12,7 @@ import com.orange.resume.pojo.vo.LoginVO;
 import com.orange.resume.pojo.vo.RegisterVO;
 import com.orange.resume.pojo.vo.UserInfoVO;
 import com.orange.resume.security.JwtTokenProvider;
+import com.orange.resume.security.LoginUser;
 import com.orange.resume.service.AuthService;
 import com.orange.resume.service.UserService;
 import com.orange.resume.utils.HmacUtil;
@@ -92,9 +93,10 @@ public class AuthServiceImpl implements AuthService {
     }
 
     @Override
-    public void logout(Integer userId, String jti) {
-        if (userId != null && jti != null) {
-            redisTemplate.delete(String.format(RedisKeys.REFRESH_TOKEN, userId, jti));
+    public void logout() {
+        LoginUser loginUser = LoginUser.current();
+        if (loginUser.userId() != null && loginUser.jti() != null) {
+            redisTemplate.delete(String.format(RedisKeys.REFRESH_TOKEN, loginUser.userId(), loginUser.jti()));
         }
     }
 
@@ -121,12 +123,12 @@ public class AuthServiceImpl implements AuthService {
         if (user == null) {
             throw new BizException(ErrorCode.NOT_FOUND, "用户不存在");
         }
-        userService.updatePassword(user.getId(), newPassword);
+        userService.updatePassword(user, newPassword);
     }
 
     @Override
-    public UserInfoVO getProfile(Integer userId) {
-        return toUserInfo(userService.findById(userId));
+    public UserInfoVO getProfile() {
+        return toUserInfo(userService.findById(LoginUser.current().userId()));
     }
 
     /**

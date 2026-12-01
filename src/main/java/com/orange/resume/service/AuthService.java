@@ -21,7 +21,7 @@ public interface AuthService {
     LoginVO refresh(String refreshToken);
 
     /** 退出登录，删除当前 refreshToken 白名单 */
-    void logout(Integer userId, String jti);
+    void logout();
 
     /** 发送注册验证码 */
     void sendRegisterCode(String email);
@@ -33,5 +33,5 @@ public interface AuthService {
     void resetPassword(String email, String code, String newPassword);
 
     /** 查询当前登录用户资料 */
-    UserInfoVO getProfile(Integer userId);
+    UserInfoVO getProfile();
 }

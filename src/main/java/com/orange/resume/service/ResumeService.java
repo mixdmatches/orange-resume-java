@@ -17,23 +17,23 @@ import java.util.Map;
 public interface ResumeService {
 
     /** 创建简历，前端可传 id，未传则后端生成 */
-    ResumeIdVO create(Integer userId, CreateResumeDTO dto);
+    ResumeIdVO create(CreateResumeDTO dto);
 
     /** 获取当前用户简历列表（按更新时间倒序，不含 content） */
-    PageResult<ResumeSummaryVO> list(Integer userId);
+    PageResult<ResumeSummaryVO> list();
 
     /** 获取单份简历详情，content 平铺后覆盖元字段 */
-    Map<String, Object> detail(Integer userId, String resumeId);
+    Map<String, Object> detail(String resumeId);
 
     /** 全量更新简历 */
-    ResumeUpdateResultVO update(Integer userId, String resumeId, UpdateResumeDTO dto);
+    ResumeUpdateResultVO update(String resumeId, UpdateResumeDTO dto);
 
     /** 删除单份简历（硬删除） */
-    void delete(Integer userId, String resumeId);
+    void delete(String resumeId);
 
     /** 批量删除简历（只删属于当前用户的） */
-    void deleteBatch(Integer userId, List<String> ids);
+    void deleteBatch(List<String> ids);
 
     /** 复制简历，title 加「副本」后缀 */
-    ResumeDuplicateVO duplicate(Integer userId, String resumeId);
+    ResumeDuplicateVO duplicate(String resumeId);
 }
