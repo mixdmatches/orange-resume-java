@@ -1,6 +1,5 @@
 package com.orange.resume.service.impl;
 
-import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.orange.resume.common.constant.RedisKeys;
 import com.orange.resume.common.exception.BizException;
@@ -20,9 +19,6 @@ import org.springframework.stereotype.Service;
 import java.util.ArrayList;
 import java.util.List;
 
-/**
- * 用户业务实现，BCrypt 哈希与 Node bcryptjs 互通
- */
 @Service
 @RequiredArgsConstructor
 public class UserServiceImpl implements UserService {

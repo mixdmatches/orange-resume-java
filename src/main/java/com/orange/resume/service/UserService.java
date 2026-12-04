@@ -3,9 +3,6 @@ package com.orange.resume.service;
 import com.orange.resume.pojo.dto.ChangePasswordDTO;
 import com.orange.resume.pojo.entity.User;
 
-/**
- * 用户业务接口
- */
 public interface UserService {
 
     /** 注册建号，用户名或邮箱重复时抛出 40003 */

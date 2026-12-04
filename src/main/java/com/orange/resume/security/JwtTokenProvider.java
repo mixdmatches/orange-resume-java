@@ -12,7 +12,7 @@ import java.time.Instant;
 import java.util.Date;
 
 /**
- * JWT 签发与解析，HS256 算法，与 Node jsonwebtoken 使用同一 secret
+ * JWT 签发与解析，HS256 算法
  */
 @Component
 public class JwtTokenProvider {

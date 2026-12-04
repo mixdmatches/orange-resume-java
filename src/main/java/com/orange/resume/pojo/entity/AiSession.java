@@ -26,10 +26,6 @@ public class AiSession {
 
     private String title;
 
-    private String providerId;
-
-    private String modelId;
-
     private String resumeId;
 
     /** active / archived / deleted */

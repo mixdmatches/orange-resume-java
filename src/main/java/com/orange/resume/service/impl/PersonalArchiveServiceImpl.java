@@ -23,9 +23,6 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 
-/**
- * 个人档案业务实现：每个用户唯一一份，version 做乐观锁
- */
 @Service
 @RequiredArgsConstructor
 public class PersonalArchiveServiceImpl implements PersonalArchiveService {

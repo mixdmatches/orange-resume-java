@@ -11,7 +11,6 @@ import com.orange.resume.pojo.dto.CreateResumeDTO;
 import com.orange.resume.pojo.dto.UpdateResumeDTO;
 import com.orange.resume.pojo.entity.Resume;
 import com.orange.resume.pojo.vo.ResumeDuplicateVO;
-import com.orange.resume.pojo.vo.ResumeIdVO;
 import com.orange.resume.pojo.vo.ResumeSummaryVO;
 import com.orange.resume.pojo.vo.ResumeUpdateResultVO;
 import com.orange.resume.security.LoginUser;
@@ -36,7 +35,7 @@ public class ResumeServiceImpl implements ResumeService {
     private final ObjectMapper objectMapper;
 
     @Override
-    public ResumeIdVO create(CreateResumeDTO dto) {
+    public String create(CreateResumeDTO dto) {
         Resume resume = new Resume();
         resume.setId(dto.id() != null && !dto.id().isBlank() ? dto.id() : UUID.randomUUID().toString().substring(0, 8));
         resume.setUserId(LoginUser.current().userId());
@@ -44,7 +43,7 @@ public class ResumeServiceImpl implements ResumeService {
         resume.setTitle(dto.title());
         resume.setContent(dto.content());
         resumeMapper.insert(resume);
-        return new ResumeIdVO(resume.getId());
+        return resume.getId();
     }
 
     @Override

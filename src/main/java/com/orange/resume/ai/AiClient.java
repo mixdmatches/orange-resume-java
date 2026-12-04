@@ -4,7 +4,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.orange.resume.common.exception.BizException;
 import com.orange.resume.common.result.ErrorCode;
-import com.orange.resume.pojo.vo.AiCredentialsVO;
+import com.orange.resume.config.AiModelProperties;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Component;
@@ -26,30 +26,33 @@ public class AiClient {
 
     private final WebClient webClient;
     private final ObjectMapper objectMapper;
+    private final AiModelProperties aiModelProperties;
 
-    public AiClient(WebClient.Builder webClientBuilder, ObjectMapper objectMapper) {
+    public AiClient(WebClient.Builder webClientBuilder, ObjectMapper objectMapper,
+                    AiModelProperties aiModelProperties) {
         this.webClient = webClientBuilder.build();
         this.objectMapper = objectMapper;
+        this.aiModelProperties = aiModelProperties;
     }
 
     /** 非流式调用，返回模型输出的文本 content */
-    public String chat(AiCredentialsVO cred, AiModels.ChatRequest request) {
-        return extractContent(postForString(cred, withModel(cred, request, false)));
+    public String chat(AiModels.ChatRequest request) {
+        return extractContent(postForString(withModel(request, false)));
     }
 
     /** 非流式调用并要求返回 JSON，返回原始 JSON 文本（上层自行反序列化与兜底） */
-    public String chatJson(AiCredentialsVO cred, AiModels.ChatRequest request) {
+    public String chatJson(AiModels.ChatRequest request) {
         var req = new AiModels.ChatRequest(
                 null, request.messages(), request.stream(), request.temperature(),
                 request.maxTokens(), AiModels.ResponseFormat.JSON_OBJECT, request.tools());
-        return postForString(cred, withModel(cred, req, false));
+        return postForString(withModel(req, false));
     }
 
     /** 发起非流式请求并返回原始响应体文本 */
-    private String postForString(AiCredentialsVO cred, Object body) {
+    private String postForString(Object body) {
         return webClient.post()
-                .uri(resolveUrl(cred.baseUrl()))
-                .header(HttpHeaders.AUTHORIZATION, "Bearer " + cred.apiKey())
+                .uri(resolveUrl(aiModelProperties.baseUrl()))
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + aiModelProperties.apiKey())
                 .contentType(MediaType.APPLICATION_JSON)
                 .bodyValue(body)
                 .retrieve()
@@ -59,11 +62,11 @@ public class AiClient {
     }
 
     /** 流式调用，返回 token 流（content / reasoning / toolCalls / finishReason，末尾带 done） */
-    public Flux<AiModels.StreamToken> stream(AiCredentialsVO cred, AiModels.ChatRequest request) {
-        var body = withModel(cred, request, true);
+    public Flux<AiModels.StreamToken> stream(AiModels.ChatRequest request) {
+        var body = withModel(request, true);
         return webClient.post()
-                .uri(resolveUrl(cred.baseUrl()))
-                .header(HttpHeaders.AUTHORIZATION, "Bearer " + cred.apiKey())
+                .uri(resolveUrl(aiModelProperties.baseUrl()))
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + aiModelProperties.apiKey())
                 .contentType(MediaType.APPLICATION_JSON)
                 .bodyValue(body)
                 .retrieve()
@@ -82,10 +85,10 @@ public class AiClient {
                 ? normalized : normalized + COMPLETIONS_PATH;
     }
 
-    /** 注入用户所选的 modelId 与 stream 标记 */
-    private AiModels.ChatRequest withModel(AiCredentialsVO cred, AiModels.ChatRequest req, boolean stream) {
+    /** 注入服务端配置的模型 ID 与 stream 标记 */
+    private AiModels.ChatRequest withModel(AiModels.ChatRequest req, boolean stream) {
         return new AiModels.ChatRequest(
-                cred.modelId(), req.messages(), stream,
+                aiModelProperties.modelName(), req.messages(), stream,
                 req.temperature(), req.maxTokens(), req.responseFormat(), req.tools());
     }
 

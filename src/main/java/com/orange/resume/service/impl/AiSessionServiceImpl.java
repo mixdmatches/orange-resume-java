@@ -24,9 +24,6 @@ import org.springframework.stereotype.Service;
 
 import java.util.List;
 
-/**
- * AI 会话业务实现，游标分页与序列化对齐 Node 版本
- */
 @Service
 @RequiredArgsConstructor
 public class AiSessionServiceImpl implements AiSessionService {
@@ -45,8 +42,6 @@ public class AiSessionServiceImpl implements AiSessionService {
         session.setResumeId(dto.resumeId());
         session.setType(dto.type());
         session.setTitle(dto.title() == null || dto.title().isBlank() ? DEFAULT_TITLE : dto.title().trim());
-        session.setProviderId(dto.providerId());
-        session.setModelId(dto.modelId());
         session.setStatus("active");
         sessionMapper.insert(session);
         return toSessionVO(session, null, null);
@@ -174,8 +169,7 @@ public class AiSessionServiceImpl implements AiSessionService {
                 interview.getDurationSec());
         return new SessionVO(
                 String.valueOf(session.getId()), session.getResumeId(), session.getUserId(),
-                session.getType(), session.getTitle(), session.getProviderId(), session.getModelId(),
-                session.getStatus(), messageCount, interviewVO,
+                session.getType(), session.getTitle(), session.getStatus(), messageCount, interviewVO,
                 TimeUtil.toInstant(session.getCreatedAt()), TimeUtil.toInstant(session.getUpdatedAt()));
     }
 

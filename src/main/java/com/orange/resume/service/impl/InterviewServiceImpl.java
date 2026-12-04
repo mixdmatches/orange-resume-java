@@ -10,10 +10,8 @@ import com.orange.resume.pojo.dto.CreateInterviewDTO;
 import com.orange.resume.pojo.entity.AiSession;
 import com.orange.resume.pojo.entity.AiSessionMessage;
 import com.orange.resume.pojo.entity.InterviewSession;
-import com.orange.resume.pojo.vo.AiCredentialsVO;
 import com.orange.resume.pojo.vo.InterviewListItemVO;
 import com.orange.resume.pojo.vo.InterviewListVO;
-import com.orange.resume.service.AiConfigService;
 import com.orange.resume.service.InterviewService;
 import com.orange.resume.security.LoginUser;
 import com.orange.resume.utils.SseHelper;
@@ -32,9 +30,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
 
-/**
- * 面试会话业务实现：创建/列表/详情/删除 + AI 流程（start/answer/ask/finish 状态机）
- */
 @Slf4j
 @Service
 @RequiredArgsConstructor
@@ -46,7 +41,6 @@ public class InterviewServiceImpl implements InterviewService {
     private final AiSessionMessageMapper messageMapper;
     private final InterviewSessionMapper interviewMapper;
     private final InterviewLlmService llmService;
-    private final AiConfigService aiConfigService;
     private final SseHelper sseHelper;
 
     @Override
@@ -60,8 +54,6 @@ public class InterviewServiceImpl implements InterviewService {
         session.setUserId(userId);
         session.setType("interview");
         session.setTitle(title);
-        session.setProviderId(dto.providerId());
-        session.setModelId(dto.modelId());
         session.setStatus("active");
         sessionMapper.insert(session);
 
@@ -183,15 +175,13 @@ public class InterviewServiceImpl implements InterviewService {
         if (!"created".equals(ctx.interview().getCurrentStep())) {
             throw new BizException(ErrorCode.BAD_REQUEST, "面试已开始，请继续作答");
         }
-        AiCredentialsVO cred = aiConfigService.resolveCredentials(ctx.session().getProviderId());
-
         InterviewSession upd = new InterviewSession();
         upd.setSessionId(id);
         upd.setStartedAt(LocalDateTime.now());
         interviewMapper.updateById(upd);
 
         SseEmitter emitter = sseHelper.create();
-        sseHelper.execute(() -> askQuestion(emitter, ctx, cred));
+        sseHelper.execute(() -> askQuestion(emitter, ctx));
         return emitter;
     }
 
@@ -214,14 +204,13 @@ public class InterviewServiceImpl implements InterviewService {
     @Override
     public SseEmitter askNext(Long id) {
         InterviewCtx ctx = findOwnedInterview(id);
-        AiCredentialsVO cred = aiConfigService.resolveCredentials(ctx.session().getProviderId());
         SseEmitter emitter = sseHelper.create();
         InterviewSession interview = ctx.interview();
         int currentRound = interview.getCurrentRound() == null ? 0 : interview.getCurrentRound();
         if (currentRound >= interview.getQuestionCount()) {
-            sseHelper.execute(() -> summarize(emitter, ctx, cred));
+            sseHelper.execute(() -> summarize(emitter, ctx));
         } else {
-            sseHelper.execute(() -> askQuestion(emitter, ctx, cred));
+            sseHelper.execute(() -> askQuestion(emitter, ctx));
         }
         return emitter;
     }
@@ -229,14 +218,13 @@ public class InterviewServiceImpl implements InterviewService {
     @Override
     public SseEmitter finishInterview(Long id) {
         InterviewCtx ctx = findOwnedInterview(id);
-        AiCredentialsVO cred = aiConfigService.resolveCredentials(ctx.session().getProviderId());
         SseEmitter emitter = sseHelper.create();
-        sseHelper.execute(() -> summarize(emitter, ctx, cred));
+        sseHelper.execute(() -> summarize(emitter, ctx));
         return emitter;
     }
 
     /** 流式出下一题：推送 question_start → 增量 question → 落库 → question_done；失败仅推 error */
-    private void askQuestion(SseEmitter emitter, InterviewCtx ctx, AiCredentialsVO cred) {
+    private void askQuestion(SseEmitter emitter, InterviewCtx ctx) {
         InterviewSession session = ctx.interview();
         int roundIndex = (session.getCurrentRound() == null ? 0 : session.getCurrentRound()) + 1;
         List<InterviewLlmService.HistoryItem> history = getHistory(ctx.session().getId());
@@ -246,7 +234,7 @@ public class InterviewServiceImpl implements InterviewService {
         StringBuilder full = new StringBuilder();
         AtomicBoolean failed = new AtomicBoolean(false);
         try {
-            for (String chunk : llmService.streamQuestion(cred, session, roundIndex, history).toIterable()) {
+            for (String chunk : llmService.streamQuestion(session, roundIndex, history).toIterable()) {
                 full.append(chunk);
                 sseHelper.send(emitter, Map.of("event", "question", "content", chunk));
             }
@@ -265,11 +253,11 @@ public class InterviewServiceImpl implements InterviewService {
     }
 
     /** 生成总结评分：推 summary_start → summary → done → 落库 → finished → 后台逐题评价 */
-    private void summarize(SseEmitter emitter, InterviewCtx ctx, AiCredentialsVO cred) {
+    private void summarize(SseEmitter emitter, InterviewCtx ctx) {
         List<InterviewLlmService.HistoryItem> qaList = getHistory(ctx.session().getId());
         InterviewLlmService.SummaryResult result;
         try {
-            result = llmService.generateSummary(cred, ctx.interview(), qaList);
+            result = llmService.generateSummary(ctx.interview(), qaList);
         } catch (Exception ex) {
             sseHelper.send(emitter, Map.of("event", "error", "message", safeMessage(ex)));
             updateStep(ctx.session().getId(), "finished");
@@ -285,18 +273,18 @@ public class InterviewServiceImpl implements InterviewService {
                 "scoreDetail", result.scoreDetail()));
         updateStep(ctx.session().getId(), "finished");
         sseHelper.complete(emitter);
-        runSilentEvaluate(ctx, cred);
+        runSilentEvaluate(ctx);
     }
 
     /** 后台串行逐题评价，单题失败不影响整体（对齐原 TS runSilentEvaluate） */
-    private void runSilentEvaluate(InterviewCtx ctx, AiCredentialsVO cred) {
+    private void runSilentEvaluate(InterviewCtx ctx) {
         sseHelper.execute(() -> {
             List<InterviewLlmService.HistoryItem> qaList = getHistory(ctx.session().getId());
             for (InterviewLlmService.HistoryItem qa : qaList) {
                 if (qa.answer() == null || qa.answer().isBlank()) continue;
                 try {
                     InterviewLlmService.QuestionEvaluation eval = llmService.evaluateAnswer(
-                            cred, ctx.interview(), qa, ctx.interview().getQuestionCount());
+                            ctx.interview(), qa, ctx.interview().getQuestionCount());
                     saveEvaluation(ctx.session().getId(), qa.round(), eval);
                 } catch (Exception ex) {
                     log.warn("[Interview] 后台评价第 {} 题失败", qa.round(), ex);
@@ -419,8 +407,6 @@ public class InterviewServiceImpl implements InterviewService {
         result.put("userId", session.getUserId());
         result.put("type", session.getType());
         result.put("title", session.getTitle());
-        result.put("providerId", session.getProviderId());
-        result.put("modelId", session.getModelId());
         result.put("status", session.getStatus());
         result.put("interviewStep", interview.getCurrentStep());
         result.put("resumeText", interview.getResumeText());

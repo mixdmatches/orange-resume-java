@@ -42,6 +42,26 @@ spring:
   jackson:
     time-zone: Asia/Shanghai
 
+# Redis 向量库自动配置默认开启（matchIfMissing=true），未配置坐标会因 port 为空导致启动失败；
+# 当前项目尚未接入向量检索，先关闭，待真正使用 RAG 时再打开并补齐 host/port
+langchain4j:
+  community:
+    redis:
+      enabled: false
+  open-ai:
+    chat-model:
+      base-url: ${OPENAI_API_BASE:https://api.openai.com/v1}
+      api-key: ${OPENAI_API_KEY:}
+      model-name: ${OPENAI_MODEL:deepseek-v4.1-flash}
+      log-requests: true
+      log-responses: true
+    streaming-chat-model:
+      base-url: ${OPENAI_API_BASE:https://api.openai.com/v1}
+      api-key: ${OPENAI_API_KEY:}
+      model-name: ${OPENAI_MODEL:deepseek-v4.1-flash}
+      log-requests: true
+      log-responses: true
+
 mybatis-plus:
   mapper-locations: classpath*:mapper/**/*.xml
   type-aliases-package: com.orange.resume.pojo.entity
@@ -71,5 +91,3 @@ orange:
     code-ttl-seconds: 300
     resend-cooldown-seconds: 60
     max-attempts: 5
-  ai:
-    encryption-key: ${AI_CONFIG_ENCRYPTION_KEY:}

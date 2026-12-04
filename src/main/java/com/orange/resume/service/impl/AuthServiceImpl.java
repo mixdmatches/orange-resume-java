@@ -35,9 +35,6 @@ import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.ThreadLocalRandom;
 
-/**
- * 认证业务实现：验证码、双 Token、Redis 白名单均与 Node 版本保持兼容
- */
 @Slf4j
 @Service
 @RequiredArgsConstructor

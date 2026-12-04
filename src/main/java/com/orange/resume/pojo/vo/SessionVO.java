@@ -11,8 +11,6 @@ public record SessionVO(
         Integer userId,
         String type,
         String title,
-        String providerId,
-        String modelId,
         String status,
         Integer messageCount,
         SessionInterviewVO interviewSession,

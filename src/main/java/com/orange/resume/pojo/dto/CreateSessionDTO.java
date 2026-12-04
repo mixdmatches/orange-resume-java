@@ -13,10 +13,6 @@ public record CreateSessionDTO(
         @NotBlank(message = "type 不能为空")
         String type,
 
-        String title,
-
-        String providerId,
-
-        String modelId
+        String title
 ) {
 }

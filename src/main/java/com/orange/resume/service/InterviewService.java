@@ -6,9 +6,6 @@ import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 import java.util.Map;
 
-/**
- * 面试会话业务接口
- */
 public interface InterviewService {
 
     /** 创建面试会话 */

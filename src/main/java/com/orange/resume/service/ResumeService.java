@@ -4,7 +4,6 @@ import com.orange.resume.common.result.PageResult;
 import com.orange.resume.pojo.dto.CreateResumeDTO;
 import com.orange.resume.pojo.dto.UpdateResumeDTO;
 import com.orange.resume.pojo.vo.ResumeDuplicateVO;
-import com.orange.resume.pojo.vo.ResumeIdVO;
 import com.orange.resume.pojo.vo.ResumeSummaryVO;
 import com.orange.resume.pojo.vo.ResumeUpdateResultVO;
 
@@ -16,8 +15,8 @@ import java.util.Map;
  */
 public interface ResumeService {
 
-    /** 创建简历，前端可传 id，未传则后端生成 */
-    ResumeIdVO create(CreateResumeDTO dto);
+    /** 创建简历，前端可传 id，未传则后端生成，返回简历 id */
+    String create(CreateResumeDTO dto);
 
     /** 获取当前用户简历列表（按更新时间倒序，不含 content） */
     PageResult<ResumeSummaryVO> list();

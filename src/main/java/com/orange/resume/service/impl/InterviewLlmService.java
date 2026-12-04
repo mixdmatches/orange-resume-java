@@ -7,7 +7,6 @@ import com.orange.resume.ai.AiClient;
 import com.orange.resume.ai.AiModels;
 import com.orange.resume.ai.prompt.AiPrompts;
 import com.orange.resume.pojo.entity.InterviewSession;
-import com.orange.resume.pojo.vo.AiCredentialsVO;
 import com.orange.resume.utils.PromptTemplate;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -20,9 +19,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
 
-/**
- * 面试 LLM 调用封装：流式出题 / 单题评价 / 综合总结，结构化结果手动兜底（复刻 Zod catch/default）。
- */
 @Slf4j
 @Service
 @RequiredArgsConstructor
@@ -55,8 +51,7 @@ public class InterviewLlmService {
     }
 
     /** 流式出题：返回题目内容增量（忽略 reasoning，面试题不展示思考过程） */
-    public Flux<String> streamQuestion(AiCredentialsVO cred, InterviewSession session,
-                                       int roundIndex, List<HistoryItem> history) {
+    public Flux<String> streamQuestion(InterviewSession session, int roundIndex, List<HistoryItem> history) {
         boolean isFirst = history.isEmpty();
         String jobHint = jobHint(session.getJobTitle());
         String jdHint = jdHint(session, "出题时需紧扣岗位要求考察候选人匹配度");
@@ -89,14 +84,13 @@ public class InterviewLlmService {
 
         var messages = List.of(new AiModels.ChatMsg("system", system), new AiModels.ChatMsg("user", human));
         var req = new AiModels.ChatRequest(null, messages, null, null, null, null, null);
-        return aiClient.stream(cred, req)
+        return aiClient.stream(req)
                 .filter(t -> !t.done() && t.content() != null)
                 .map(AiModels.StreamToken::content);
     }
 
     /** 单题评价（非流式 JSON），失败返回兜底值不阻塞流程 */
-    public QuestionEvaluation evaluateAnswer(AiCredentialsVO cred, InterviewSession session,
-                                             HistoryItem qa, int totalRounds) {
+    public QuestionEvaluation evaluateAnswer(InterviewSession session, HistoryItem qa, int totalRounds) {
         String jdHint = jdHint(session, "评价时需参考候选人回答与岗位要求的匹配度");
         var messages = List.of(
                 new AiModels.ChatMsg("system", PromptTemplate.render(AiPrompts.EVALUATE_ANSWER_SYSTEM,
@@ -105,7 +99,7 @@ public class InterviewLlmService {
                 new AiModels.ChatMsg("user", PromptTemplate.render(AiPrompts.EVALUATE_ANSWER_HUMAN,
                         Map.of("question", nvl(qa.question()), "userAnswer", nvl(qa.answer())))));
         try {
-            String json = aiClient.chatJson(cred, new AiModels.ChatRequest(null, messages, null, null, null, null, null));
+            String json = aiClient.chatJson(new AiModels.ChatRequest(null, messages, null, null, null, null, null));
             return parseEvaluation(json);
         } catch (Exception ex) {
             log.warn("[Interview] 评价第 {} 题失败，使用兜底值", qa.round(), ex);
@@ -114,7 +108,7 @@ public class InterviewLlmService {
     }
 
     /** 综合总结评分（非流式 JSON），失败抛异常交由上层推 error 事件 */
-    public SummaryResult generateSummary(AiCredentialsVO cred, InterviewSession session, List<HistoryItem> qaList) {
+    public SummaryResult generateSummary(InterviewSession session, List<HistoryItem> qaList) {
         String jobHint = jobHint(session.getJobTitle());
         String jdHint = jdHint(session, "总结时需参考候选人整体表现与岗位要求的匹配度");
         String allQaText = qaList.stream()
@@ -125,7 +119,7 @@ public class InterviewLlmService {
                         Map.of("jobHint", jobHint, "jdHint", jdHint, "jsonFormat", AiPrompts.SUMMARY_JSON_FORMAT))),
                 new AiModels.ChatMsg("user", PromptTemplate.render(AiPrompts.GENERATE_SUMMARY_HUMAN,
                         Map.of("difficulty", nvl(session.getDifficulty()), "allQaText", allQaText))));
-        String json = aiClient.chatJson(cred, new AiModels.ChatRequest(null, messages, null, null, null, null, null));
+        String json = aiClient.chatJson(new AiModels.ChatRequest(null, messages, null, null, null, null, null));
         JsonNode root = readTree(json);
         ScoreDetail detail = parseScoreDetail(root);
         String summaryText = summaryTextOrFallback(root, detail);

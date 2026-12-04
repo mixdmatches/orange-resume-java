@@ -10,9 +10,6 @@ import com.orange.resume.pojo.vo.JobApplicationVO;
 
 import java.util.List;
 
-/**
- * 求职流程看板业务接口
- */
 public interface JobApplicationService {
 
     /**

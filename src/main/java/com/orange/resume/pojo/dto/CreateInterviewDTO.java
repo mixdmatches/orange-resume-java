@@ -18,10 +18,6 @@ public record CreateInterviewDTO(
 
         Integer questionCount,
 
-        String jobDescription,
-
-        String providerId,
-
-        String modelId
+        String jobDescription
 ) {
 }

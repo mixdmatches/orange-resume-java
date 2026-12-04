@@ -6,7 +6,6 @@ import com.orange.resume.pojo.dto.CreateResumeDTO;
 import com.orange.resume.pojo.dto.DeleteBatchResumeDTO;
 import com.orange.resume.pojo.dto.UpdateResumeDTO;
 import com.orange.resume.pojo.vo.ResumeDuplicateVO;
-import com.orange.resume.pojo.vo.ResumeIdVO;
 import com.orange.resume.pojo.vo.ResumeSummaryVO;
 import com.orange.resume.pojo.vo.ResumeUpdateResultVO;
 import com.orange.resume.service.ResumeService;
@@ -25,7 +24,6 @@ import org.springframework.web.bind.annotation.RestController;
 
 import java.util.Map;
 
-
 @Tag(name = "简历 Resumes")
 @RestController
 @RequestMapping("/resumes")
@@ -36,7 +34,7 @@ public class ResumeController {
 
     @Operation(summary = "创建一份新简历")
     @PostMapping
-    public Result<ResumeIdVO> create(@Valid @RequestBody CreateResumeDTO dto) {
+    public Result<String> create(@Valid @RequestBody CreateResumeDTO dto) {
         return Result.success(resumeService.create(dto));
     }
 

@@ -15,8 +15,6 @@ import com.orange.resume.pojo.dto.SendMessageRequest;
 import com.orange.resume.pojo.entity.AiSession;
 import com.orange.resume.pojo.entity.AiSessionMessage;
 import com.orange.resume.pojo.entity.Resume;
-import com.orange.resume.pojo.vo.AiCredentialsVO;
-import com.orange.resume.service.AiConfigService;
 import com.orange.resume.service.AiSessionService;
 import com.orange.resume.service.ChatStreamService;
 import com.orange.resume.utils.PromptTemplate;
@@ -34,10 +32,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
 
-/**
- * Chat 会话流式对话实现：手动实现 Agent tool-calling 循环（无 LangChain），
- * 直连模型并自行解析 SSE，完整保留 reasoning / content / tool_calls。
- */
 @Slf4j
 @Service
 @RequiredArgsConstructor
@@ -49,7 +43,6 @@ public class ChatStreamServiceImpl implements ChatStreamService {
     private static final int MAX_TOOL_ROUNDS = 8;
 
     private final AiClient aiClient;
-    private final AiConfigService aiConfigService;
     private final AiSessionService aiSessionService;
     private final AiSessionMapper sessionMapper;
     private final AiSessionMessageMapper messageMapper;
@@ -74,10 +67,7 @@ public class ChatStreamServiceImpl implements ChatStreamService {
         if (!"chat".equals(session.getType())) {
             throw new BizException(ErrorCode.BAD_REQUEST, "该会话不是对话类型，无法发送消息");
         }
-        String providerId = aiConfigService.resolveSelectedProviderId();
-        AiCredentialsVO cred = aiConfigService.resolveCredentials(providerId);
-
-        // 落库：用户消息 + 会话 provider/model（首条消息改标题）
+        // 落库：用户消息（首条消息改标题）
         boolean isFirst = DEFAULT_SESSION_TITLE.equals(session.getTitle());
         AiSessionMessage userMsg = new AiSessionMessage();
         userMsg.setSessionId(sessionId);
@@ -86,8 +76,6 @@ public class ChatStreamServiceImpl implements ChatStreamService {
         userMsg.setContent(dto.content());
         messageMapper.insert(userMsg);
 
-        session.setProviderId(providerId);
-        session.setModelId(cred.modelId());
         if (isFirst) {
             String title = dto.content().trim();
             session.setTitle(title.length() > TITLE_MAX_LENGTH ? title.substring(0, TITLE_MAX_LENGTH) : title);
@@ -106,13 +94,13 @@ public class ChatStreamServiceImpl implements ChatStreamService {
         List<AiModels.ChatMsg> messages = buildContext(sessionId, dto.resumeText());
         SseEmitter emitter = sseHelper.create();
         Long assistantMsgId = assistantMsg.getId();
-        sseHelper.execute(() -> runStream(emitter, session, cred, providerId, messages, assistantMsgId));
+        sseHelper.execute(() -> runStream(emitter, session, messages, assistantMsgId));
         return emitter;
     }
 
     /** 执行流式对话循环（可能多轮 tool-calling），推送 SSE 并收尾落库 */
-    private void runStream(SseEmitter emitter, AiSession session, AiCredentialsVO cred,
-                           String providerId, List<AiModels.ChatMsg> messages, Long assistantMsgId) {
+    private void runStream(SseEmitter emitter, AiSession session,
+                           List<AiModels.ChatMsg> messages, Long assistantMsgId) {
         StringBuilder fullContent = new StringBuilder();
         List<ToolCallRecord> toolCallRecords = new ArrayList<>();
         AtomicBoolean settled = new AtomicBoolean(false);
@@ -121,7 +109,7 @@ public class ChatStreamServiceImpl implements ChatStreamService {
         sseHelper.onFinalize(emitter, () -> {
             cancelled.set(true);
             if (settled.compareAndSet(false, true)) {
-                finalize(assistantMsgId, session, providerId, cred, fullContent.toString(), toolCallRecords, "failed", "客户端断开连接");
+                finalize(assistantMsgId, fullContent.toString(), toolCallRecords, "failed", "客户端断开连接");
             }
         });
 
@@ -130,7 +118,7 @@ public class ChatStreamServiceImpl implements ChatStreamService {
             List<AiModels.ChatMsg> ctx = new ArrayList<>(messages);
             for (int round = 0; round < MAX_TOOL_ROUNDS; round++) {
                 if (cancelled.get()) return;
-                RoundResult result = consumeRound(cred, ctx, emitter, fullContent);
+                RoundResult result = consumeRound(ctx, emitter, fullContent);
                 if (result.toolCalls().isEmpty()) {
                     break; // 无工具调用，模型给出了最终回答
                 }
@@ -145,26 +133,26 @@ public class ChatStreamServiceImpl implements ChatStreamService {
                 }
             }
             if (settled.compareAndSet(false, true)) {
-                finalize(assistantMsgId, session, providerId, cred, fullContent.toString(), toolCallRecords, "done", null);
+                finalize(assistantMsgId, fullContent.toString(), toolCallRecords, "done", null);
             }
             sseHelper.send(emitter, Map.of("type", "done", "messageId", String.valueOf(assistantMsgId)));
             sseHelper.complete(emitter);
         } catch (Exception ex) {
             String msg = safeMessage(ex);
             if (settled.compareAndSet(false, true)) {
-                finalize(assistantMsgId, session, providerId, cred, fullContent.toString(), toolCallRecords, "failed", msg);
+                finalize(assistantMsgId, fullContent.toString(), toolCallRecords, "failed", msg);
             }
             sseHelper.sendErrorAndComplete(emitter, Map.of("type", "error", "error", msg));
         }
     }
 
     /** 消费单轮流式响应：推送 reasoning/content 增量，累积 content 与 tool_calls */
-    private RoundResult consumeRound(AiCredentialsVO cred, List<AiModels.ChatMsg> messages,
-                                     SseEmitter emitter, StringBuilder fullContent) {
+    private RoundResult consumeRound(List<AiModels.ChatMsg> messages, SseEmitter emitter,
+                                     StringBuilder fullContent) {
         StringBuilder contentBuf = new StringBuilder();
         Map<Integer, ToolCallAccum> accum = new LinkedHashMap<>();
         var req = new AiModels.ChatRequest(null, messages, null, null, null, null, TOOLS);
-        for (AiModels.StreamToken token : aiClient.stream(cred, req).toIterable()) {
+        for (AiModels.StreamToken token : aiClient.stream(req).toIterable()) {
             if (token.done()) break;
             if (token.reasoning() != null) {
                 sseHelper.send(emitter, Map.of("type", "reasoning", "content", token.reasoning()));
@@ -268,9 +256,9 @@ public class ChatStreamServiceImpl implements ChatStreamService {
         return objectMapper.writeValueAsString(list);
     }
 
-    /** 收尾落库：更新 assistant 消息内容/状态/工具记录，回写会话 provider/model */
-    private void finalize(Long assistantMsgId, AiSession session, String providerId, AiCredentialsVO cred,
-                          String content, List<ToolCallRecord> toolCalls, String status, String errorMessage) {
+    /** 收尾落库：更新 assistant 消息内容/状态/工具记录 */
+    private void finalize(Long assistantMsgId, String content, List<ToolCallRecord> toolCalls,
+                          String status, String errorMessage) {
         AiSessionMessage msg = new AiSessionMessage();
         msg.setId(assistantMsgId);
         msg.setContent(content);
@@ -280,9 +268,6 @@ public class ChatStreamServiceImpl implements ChatStreamService {
             msg.setToolCalls(toolCalls);
         }
         messageMapper.updateById(msg);
-        session.setProviderId(providerId);
-        session.setModelId(cred.modelId());
-        sessionMapper.updateById(session);
     }
 
     /** 累积的工具调用转为请求体格式（index 置空，不序列化） */

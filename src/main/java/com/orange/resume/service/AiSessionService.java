@@ -9,9 +9,6 @@ import com.orange.resume.pojo.vo.SessionVO;
 
 import java.util.List;
 
-/**
- * AI 会话业务接口
- */
 public interface AiSessionService {
 
     /** 创建 chat 会话 */

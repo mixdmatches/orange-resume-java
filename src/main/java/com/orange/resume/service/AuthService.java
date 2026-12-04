@@ -6,9 +6,6 @@ import com.orange.resume.pojo.vo.LoginVO;
 import com.orange.resume.pojo.vo.RegisterVO;
 import com.orange.resume.pojo.vo.UserInfoVO;
 
-/**
- * 认证业务接口
- */
 public interface AuthService {
 
     /** 校验邮箱验证码后注册 */

@@ -39,9 +39,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
 
-/**
- * 求职流程看板业务实现：投递记录 CRUD + 状态流转 + 时间线 + 统计
- */
 @Service
 @RequiredArgsConstructor
 public class JobApplicationServiceImpl implements JobApplicationService {
