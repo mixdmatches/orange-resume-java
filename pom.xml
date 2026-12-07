@@ -54,12 +54,6 @@
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-aop</artifactId>
         </dependency>
-        <!-- 提供 WebClient，用于以 SSE 流式调用大模型接口 -->
-        <dependency>
-            <groupId>org.springframework.boot</groupId>
-            <artifactId>spring-boot-starter-webflux</artifactId>
-        </dependency>
-
         <!-- ===================== LangChain4j ===================== -->
 
         <!-- LangChain4j 核心 Spring Boot 启动器：

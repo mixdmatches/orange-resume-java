@@ -2,7 +2,6 @@ package com.orange.resume.controller;
 
 import com.orange.resume.common.result.Result;
 import com.orange.resume.pojo.dto.CreateSessionDTO;
-import com.orange.resume.pojo.dto.SendMessageRequest;
 import com.orange.resume.pojo.dto.UpdateSessionDTO;
 import com.orange.resume.pojo.vo.MessageListVO;
 import com.orange.resume.pojo.vo.SessionListVO;
@@ -12,6 +11,7 @@ import com.orange.resume.service.ChatStreamService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotBlank;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.MediaType;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -92,7 +92,11 @@ public class AiSessionController {
     @Operation(summary = "（SSE 流式）在会话中发送消息，获取 AI 回复")
     @PostMapping(value = "/{id}/send-message", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
     public SseEmitter sendMessage(@PathVariable("id") Long id,
-                                  @Valid @RequestBody SendMessageRequest dto) {
-        return chatStreamService.sendMessage(id, dto);
+                                  @Valid @RequestBody SendMessageBody body) {
+        return chatStreamService.sendMessage(id, body.content());
+    }
+
+    /** 发送消息请求体（简历由模型调用工具获取，前端只需传消息内容） */
+    public record SendMessageBody(@NotBlank(message = "消息内容不能为空") String content) {
     }
 }

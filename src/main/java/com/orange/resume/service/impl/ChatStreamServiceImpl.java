@@ -1,33 +1,26 @@
 package com.orange.resume.service.impl;
 
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
-import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.orange.resume.ai.AiClient;
-import com.orange.resume.ai.AiModels;
-import com.orange.resume.ai.prompt.AiPrompts;
+import com.orange.resume.ai.ChatAiService;
+import com.orange.resume.ai.ChatHistorySnapshot;
 import com.orange.resume.common.exception.BizException;
 import com.orange.resume.common.result.ErrorCode;
 import com.orange.resume.mapper.AiSessionMapper;
 import com.orange.resume.mapper.AiSessionMessageMapper;
-import com.orange.resume.mapper.ResumeMapper;
-import com.orange.resume.pojo.dto.SendMessageRequest;
 import com.orange.resume.pojo.entity.AiSession;
 import com.orange.resume.pojo.entity.AiSessionMessage;
-import com.orange.resume.pojo.entity.Resume;
 import com.orange.resume.service.AiSessionService;
 import com.orange.resume.service.ChatStreamService;
-import com.orange.resume.utils.PromptTemplate;
 import com.orange.resume.utils.SseHelper;
 import com.orange.resume.utils.TimeUtil;
+import dev.langchain4j.service.tool.ToolExecution;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 import java.util.ArrayList;
-import java.util.HashMap;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -37,254 +30,195 @@ import java.util.concurrent.atomic.AtomicBoolean;
 @RequiredArgsConstructor
 public class ChatStreamServiceImpl implements ChatStreamService {
 
+    private static final String CHAT_TYPE = "chat";
     private static final String DEFAULT_SESSION_TITLE = "新对话";
     private static final int TITLE_MAX_LENGTH = 50;
-    private static final int MAX_HISTORY_MESSAGES = 20;
-    private static final int MAX_TOOL_ROUNDS = 8;
+    private static final int MAX_TOOL_OUTPUT_LENGTH = 200;
 
-    private final AiClient aiClient;
+    private static final String STATUS_STREAMING = "streaming";
+    private static final String STATUS_DONE = "done";
+    private static final String STATUS_FAILED = "failed";
+
+    private static final String CLIENT_DISCONNECTED = "客户端断开连接";
+    private static final String DEFAULT_ERROR_MESSAGE = "AI 服务调用失败";
+
+    private final ChatAiService chatAiService;
     private final AiSessionService aiSessionService;
     private final AiSessionMapper sessionMapper;
     private final AiSessionMessageMapper messageMapper;
-    private final ResumeMapper resumeMapper;
     private final ObjectMapper objectMapper;
     private final SseHelper sseHelper;
 
-    /** Agent 可调用的工具定义（每轮请求都携带） */
-    private static final List<AiModels.FnTool> TOOLS = List.of(
-            new AiModels.FnTool("get_resume",
-                    "获取用户一份简历的完整结构化内容。需要分析、评分、修改简历时调用。不传 resumeId 则使用当前会话关联的简历。",
-                    Map.of("type", "object",
-                            "properties", Map.of("resumeId", Map.of("type", "string", "description", "简历ID，不传则使用当前会话绑定的简历")))),
-            new AiModels.FnTool("list_resumes",
-                    "列出当前用户拥有的所有简历（ID、标题、更新时间）。当用户提到\"我的简历\"但未指定具体哪份时调用。",
-                    Map.of("type", "object", "properties", Map.of()))
-    );
-
+    /** 发送用户消息：落库用户消息与 assistant 占位行后，由专用线程池异步流式对话 */
     @Override
-    public SseEmitter sendMessage(Long sessionId, SendMessageRequest dto) {
+    public SseEmitter sendMessage(Long sessionId, String content) {
         AiSession session = aiSessionService.findOwnedSession(sessionId);
-        if (!"chat".equals(session.getType())) {
+        if (!CHAT_TYPE.equals(session.getType())) {
             throw new BizException(ErrorCode.BAD_REQUEST, "该会话不是对话类型，无法发送消息");
         }
-        // 落库：用户消息（首条消息改标题）
-        boolean isFirst = DEFAULT_SESSION_TITLE.equals(session.getTitle());
-        AiSessionMessage userMsg = new AiSessionMessage();
-        userMsg.setSessionId(sessionId);
-        userMsg.setRole("user");
-        userMsg.setKind("normal");
-        userMsg.setContent(dto.content());
-        messageMapper.insert(userMsg);
+        updateTitleIfFirst(session, content);
+        Long userMsgId = saveUserMessage(sessionId, content);
+        Long assistantMsgId = saveAssistantPlaceholder(sessionId);
 
-        if (isFirst) {
-            String title = dto.content().trim();
-            session.setTitle(title.length() > TITLE_MAX_LENGTH ? title.substring(0, TITLE_MAX_LENGTH) : title);
-        }
-        sessionMapper.updateById(session);
-
-        // 落库：assistant 占位消息
-        AiSessionMessage assistantMsg = new AiSessionMessage();
-        assistantMsg.setSessionId(sessionId);
-        assistantMsg.setRole("assistant");
-        assistantMsg.setKind("normal");
-        assistantMsg.setContent("");
-        assistantMsg.setStreamStatus("streaming");
-        messageMapper.insert(assistantMsg);
-
-        List<AiModels.ChatMsg> messages = buildContext(sessionId, dto.resumeText());
         SseEmitter emitter = sseHelper.create();
-        Long assistantMsgId = assistantMsg.getId();
-        sseHelper.execute(() -> runStream(emitter, session, messages, assistantMsgId));
+        sseHelper.execute(() -> streamChat(emitter, session, content, userMsgId, assistantMsgId));
         return emitter;
     }
 
-    /** 执行流式对话循环（可能多轮 tool-calling），推送 SSE 并收尾落库 */
-    private void runStream(SseEmitter emitter, AiSession session,
-                           List<AiModels.ChatMsg> messages, Long assistantMsgId) {
-        StringBuilder fullContent = new StringBuilder();
-        List<ToolCallRecord> toolCallRecords = new ArrayList<>();
-        AtomicBoolean settled = new AtomicBoolean(false);
-        AtomicBoolean cancelled = new AtomicBoolean(false);
+    /** 执行流式对话：注册回调后交给框架驱动，工具循环由 LangChain4j 自动完成 */
+    private void streamChat(SseEmitter emitter, AiSession session, String userContent,
+                            Long userMsgId, Long assistantMsgId) {
+        StreamSession stream = new StreamSession(emitter, session.getId(), userMsgId, assistantMsgId);
+        sseHelper.onFinalize(emitter, stream::settleByClientDisconnect);
 
-        sseHelper.onFinalize(emitter, () -> {
-            cancelled.set(true);
-            if (settled.compareAndSet(false, true)) {
-                finalize(assistantMsgId, fullContent.toString(), toolCallRecords, "failed", "客户端断开连接");
-            }
-        });
-
+        String memoryId = String.valueOf(session.getId());
+        ChatHistorySnapshot.open();
         try {
             sseHelper.send(emitter, Map.of("type", "start"));
-            List<AiModels.ChatMsg> ctx = new ArrayList<>(messages);
-            for (int round = 0; round < MAX_TOOL_ROUNDS; round++) {
-                if (cancelled.get()) return;
-                RoundResult result = consumeRound(ctx, emitter, fullContent);
-                if (result.toolCalls().isEmpty()) {
-                    break; // 无工具调用，模型给出了最终回答
-                }
-                // 追加本轮 assistant(tool_calls) 与各 tool 结果到上下文，进入下一轮
-                ctx.add(new AiModels.ChatMsg("assistant", result.content(), null, toToolCalls(result.toolCalls())));
-                for (ToolCallAccum tc : result.toolCalls()) {
-                    if (cancelled.get()) return;
-                    String argsJson = tc.arguments.toString();
-                    String output = executeTool(tc.name, argsJson, session);
-                    toolCallRecords.add(new ToolCallRecord(tc.name, parseArgs(argsJson), output));
-                    ctx.add(new AiModels.ChatMsg("tool", output, tc.id, null));
-                }
+            chatAiService.chat(memoryId, userContent)
+                    .onPartialThinking(thinking -> sseHelper.send(emitter,
+                            Map.of("type", "reasoning", "content", thinking.text())))
+                    .onPartialResponse(stream::appendToken)
+                    .onToolExecuted(stream::recordToolCall)
+                    .onCompleteResponse(response -> stream.settleSuccess())
+                    .onError(stream::settleFailure)
+                    .start();
+        } catch (Exception ex) {
+            stream.settleFailure(ex);
+        }
+    }
+
+    /** 单次流式对话的运行时状态：累积回复内容、工具记录，并保证收尾只执行一次 */
+    private final class StreamSession {
+
+        private final SseEmitter emitter;
+        private final Long sessionId;
+        private final Long userMsgId;
+        private final Long assistantMsgId;
+        private final StringBuilder content = new StringBuilder();
+        private final List<ToolCallRecord> toolCalls = new ArrayList<>();
+        private final AtomicBoolean settled = new AtomicBoolean(false);
+
+        private StreamSession(SseEmitter emitter, Long sessionId, Long userMsgId, Long assistantMsgId) {
+            this.emitter = emitter;
+            this.sessionId = sessionId;
+            this.userMsgId = userMsgId;
+            this.assistantMsgId = assistantMsgId;
+        }
+
+        /** 收到一个回复片段：累积全文并推送 SSE 帧 */
+        private void appendToken(String token) {
+            content.append(token);
+            sseHelper.send(emitter, Map.of("type", "content", "content", token));
+        }
+
+        /** 记录一次工具调用结果：推送 tool_call/tool_result 事件并随消息落库，output 超长截断 */
+        private void recordToolCall(ToolExecution execution) {
+            String name = execution.request().name();
+            Object args = parseArgs(execution.request().arguments());
+            String output = execution.result();
+            log.info("工具调用完成: {} 参数: {} 结果长度: {}", name, args, output == null ? 0 : output.length());
+
+            String stored = output;
+            if (stored != null && stored.length() > MAX_TOOL_OUTPUT_LENGTH) {
+                stored = stored.substring(0, MAX_TOOL_OUTPUT_LENGTH) + "...(已截断)";
             }
-            if (settled.compareAndSet(false, true)) {
-                finalize(assistantMsgId, fullContent.toString(), toolCallRecords, "done", null);
+            sseHelper.send(emitter, Map.of("type", "tool_call", "name", name, "args", args));
+            sseHelper.send(emitter, Map.of("type", "tool_result", "name", name, "output", output == null ? "" : output));
+            toolCalls.add(new ToolCallRecord(name, args, stored, STATUS_DONE));
+        }
+
+        /** 正常结束：落库为 done，推送 done 帧并关闭连接 */
+        private void settleSuccess() {
+            if (!settled.compareAndSet(false, true)) {
+                return;
             }
+            persist(STATUS_DONE, null);
             sseHelper.send(emitter, Map.of("type", "done", "messageId", String.valueOf(assistantMsgId)));
             sseHelper.complete(emitter);
-        } catch (Exception ex) {
-            String msg = safeMessage(ex);
+        }
+
+        /** 异常结束：落库为 failed，推送 error 帧并关闭连接 */
+        private void settleFailure(Throwable error) {
+            if (!settled.compareAndSet(false, true)) {
+                return;
+            }
+            String message = safeMessage(error);
+            persist(STATUS_FAILED, message);
+            sseHelper.sendErrorAndComplete(emitter, Map.of("type", "error", "error", message));
+        }
+
+        /** 客户端断开/超时：仅落库为 failed，连接已不可用无需推送 */
+        private void settleByClientDisconnect() {
             if (settled.compareAndSet(false, true)) {
-                finalize(assistantMsgId, fullContent.toString(), toolCallRecords, "failed", msg);
-            }
-            sseHelper.sendErrorAndComplete(emitter, Map.of("type", "error", "error", msg));
-        }
-    }
-
-    /** 消费单轮流式响应：推送 reasoning/content 增量，累积 content 与 tool_calls */
-    private RoundResult consumeRound(List<AiModels.ChatMsg> messages, SseEmitter emitter,
-                                     StringBuilder fullContent) {
-        StringBuilder contentBuf = new StringBuilder();
-        Map<Integer, ToolCallAccum> accum = new LinkedHashMap<>();
-        var req = new AiModels.ChatRequest(null, messages, null, null, null, null, TOOLS);
-        for (AiModels.StreamToken token : aiClient.stream(req).toIterable()) {
-            if (token.done()) break;
-            if (token.reasoning() != null) {
-                sseHelper.send(emitter, Map.of("type", "reasoning", "content", token.reasoning()));
-            }
-            if (token.content() != null) {
-                contentBuf.append(token.content());
-                fullContent.append(token.content());
-                sseHelper.send(emitter, Map.of("type", "content", "content", token.content()));
-            }
-            if (token.toolCalls() != null) {
-                mergeToolCalls(accum, token.toolCalls());
+                persist(STATUS_FAILED, CLIENT_DISCONNECTED);
             }
         }
-        return new RoundResult(contentBuf.toString(), new ArrayList<>(accum.values()));
-    }
 
-    /** 按 index 合并流式 tool_calls 增量片段（id/name 仅首帧有，arguments 逐帧拼接） */
-    private void mergeToolCalls(Map<Integer, ToolCallAccum> accum, List<AiModels.ToolCall> calls) {
-        for (AiModels.ToolCall tc : calls) {
-            if (tc.index() == null) continue;
-            ToolCallAccum a = accum.computeIfAbsent(tc.index(), ToolCallAccum::new);
-            if (tc.id() != null) a.id = tc.id();
-            if (tc.function() != null) {
-                if (tc.function().name() != null) a.name = tc.function().name();
-                if (tc.function().arguments() != null) a.arguments.append(tc.function().arguments());
+        /** 把当前累积的内容、状态与工具记录写回 assistant 消息，并把用户消息标记为完成 */
+        private void persist(String status, String errorMessage) {
+            AiSessionMessage msg = new AiSessionMessage();
+            msg.setId(assistantMsgId);
+            msg.setContent(content.toString());
+            msg.setStreamStatus(status);
+            msg.setErrorMessage(errorMessage);
+            if (!toolCalls.isEmpty()) {
+                msg.setToolCalls(toolCalls);
             }
+            messageMapper.updateById(msg);
+
+            AiSessionMessage userMsg = new AiSessionMessage();
+            userMsg.setId(userMsgId);
+            userMsg.setStreamStatus(STATUS_DONE);
+            messageMapper.updateById(userMsg);
+
+            ChatHistorySnapshot.close();
         }
     }
 
-    /** 组装 LLM 上下文：system prompt + 最近 20 条历史（排除失败与空 assistant） */
-    private List<AiModels.ChatMsg> buildContext(Long sessionId, String resumeText) {
-        List<AiSessionMessage> rows = messageMapper.selectList(Wrappers.<AiSessionMessage>lambdaQuery()
-                .eq(AiSessionMessage::getSessionId, sessionId)
-                .ne(AiSessionMessage::getStreamStatus, "failed")
-                .apply("NOT (role = 'assistant' AND content = '')")
-                .orderByDesc(AiSessionMessage::getId)
-                .last("LIMIT " + MAX_HISTORY_MESSAGES));
-        List<AiModels.ChatMsg> history = new ArrayList<>();
-        for (int i = rows.size() - 1; i >= 0; i--) {
-            AiSessionMessage m = rows.get(i);
-            history.add(new AiModels.ChatMsg(m.getRole(), m.getContent()));
+    /** 首条消息时用其内容作为会话标题（超长截断），仅定向更新标题与更新时间 */
+    private void updateTitleIfFirst(AiSession session, String content) {
+        if (!DEFAULT_SESSION_TITLE.equals(session.getTitle())) {
+            return;
         }
-        List<AiModels.ChatMsg> messages = new ArrayList<>();
-        messages.add(new AiModels.ChatMsg("system", buildSystemPrompt(resumeText)));
-        messages.addAll(history);
-        return messages;
+        String title = content.trim();
+        title = title.length() > TITLE_MAX_LENGTH ? title.substring(0, TITLE_MAX_LENGTH) : title;
+        sessionMapper.update(null, Wrappers.<AiSession>lambdaUpdate()
+                .eq(AiSession::getId, session.getId())
+                .set(AiSession::getTitle, title)
+                .set(AiSession::getUpdatedAt, TimeUtil.nowUtc()));
+        session.setTitle(title);
     }
 
-    /** 构造 system prompt：注入简历文本或提示语，渲染 CHAT_SYSTEM 的 {resumeSection} */
-    private String buildSystemPrompt(String resumeText) {
-        String resumeSection = (resumeText != null && !resumeText.isBlank())
-                ? "\n用户的当前简历内容如下：\n<resume>\n" + resumeText + "\n</resume>\n"
-                : "\n用户尚未提供简历内容。如果需要分析简历，请先询问用户提供简历文本。\n";
-        return PromptTemplate.render(AiPrompts.CHAT_SYSTEM, Map.of("resumeSection", resumeSection));
-    }
-
-    /** 执行模型请求的工具调用，返回工具输出文本 */
-    private String executeTool(String name, String argsJson, AiSession session) {
-        try {
-            JsonNode args = objectMapper.readTree(argsJson == null || argsJson.isBlank() ? "{}" : argsJson);
-            return switch (name) {
-                case "get_resume" -> getResume(textOrNull(args, "resumeId"), session);
-                case "list_resumes" -> listResumes(session);
-                default -> "未知工具";
-            };
-        } catch (Exception ex) {
-            return "工具执行失败：" + safeMessage(ex);
-        }
-    }
-
-    /** 获取一份简历的完整结构化内容（工具 get_resume） */
-    private String getResume(String resumeId, AiSession session) throws Exception {
-        String id = (resumeId == null || resumeId.isBlank()) ? session.getResumeId() : resumeId;
-        if (id == null || id.isBlank()) {
-            return "当前会话未绑定简历，请提示用户先选择一份简历";
-        }
-        Resume resume = resumeMapper.selectOne(Wrappers.<Resume>lambdaQuery()
-                .eq(Resume::getId, id).eq(Resume::getUserId, session.getUserId()).last("LIMIT 1"));
-        if (resume == null) {
-            return "未找到简历「" + id + "」";
-        }
-        return objectMapper.writeValueAsString(Map.of(
-                "id", resume.getId(),
-                "title", resume.getTitle(),
-                "templateId", resume.getTemplateId(),
-                "content", resume.getContent() == null ? Map.of() : resume.getContent()));
-    }
-
-    /** 列出用户所有简历（工具 list_resumes） */
-    private String listResumes(AiSession session) throws Exception {
-        List<Resume> rows = resumeMapper.selectList(Wrappers.<Resume>lambdaQuery()
-                .eq(Resume::getUserId, session.getUserId()).orderByDesc(Resume::getUpdatedAt));
-        List<Map<String, Object>> list = new ArrayList<>();
-        for (Resume r : rows) {
-            Map<String, Object> m = new HashMap<>();
-            m.put("id", r.getId());
-            m.put("title", r.getTitle());
-            m.put("updatedAt", TimeUtil.toInstant(r.getUpdatedAt()));
-            list.add(m);
-        }
-        return objectMapper.writeValueAsString(list);
-    }
-
-    /** 收尾落库：更新 assistant 消息内容/状态/工具记录 */
-    private void finalize(Long assistantMsgId, String content, List<ToolCallRecord> toolCalls,
-                          String status, String errorMessage) {
+    /** 落库用户消息，初始为 streaming 状态使其不出现在本轮上下文中，收尾时置为 done */
+    private Long saveUserMessage(Long sessionId, String content) {
         AiSessionMessage msg = new AiSessionMessage();
-        msg.setId(assistantMsgId);
+        msg.setSessionId(sessionId);
+        msg.setRole("user");
+        msg.setKind("normal");
         msg.setContent(content);
-        msg.setStreamStatus(status);
-        msg.setErrorMessage("failed".equals(status) ? errorMessage : null);
-        if (!toolCalls.isEmpty()) {
-            msg.setToolCalls(toolCalls);
-        }
-        messageMapper.updateById(msg);
+        msg.setStreamStatus(STATUS_STREAMING);
+        messageMapper.insert(msg);
+        return msg.getId();
     }
 
-    /** 累积的工具调用转为请求体格式（index 置空，不序列化） */
-    private List<AiModels.ToolCall> toToolCalls(List<ToolCallAccum> accums) {
-        return accums.stream().map(a -> new AiModels.ToolCall(null, a.id, "function",
-                new AiModels.ToolCall.FnCall(a.name, a.arguments.toString()))).toList();
-    }
-
-    /** 取 JSON 字段文本，缺失或为 null 时返回 null */
-    private String textOrNull(JsonNode node, String field) {
-        JsonNode v = node.path(field);
-        return (v.isMissingNode() || v.isNull()) ? null : v.asText();
+    /** 落库 assistant 占位消息，返回其 ID 供后续更新 */
+    private Long saveAssistantPlaceholder(Long sessionId) {
+        AiSessionMessage msg = new AiSessionMessage();
+        msg.setSessionId(sessionId);
+        msg.setRole("assistant");
+        msg.setKind("normal");
+        msg.setContent("");
+        msg.setStreamStatus(STATUS_STREAMING);
+        messageMapper.insert(msg);
+        return msg.getId();
     }
 
     /** 解析工具参数 JSON 为对象（失败返回空 Map） */
     private Object parseArgs(String argsJson) {
-        if (argsJson == null || argsJson.isBlank()) return Map.of();
+        if (argsJson == null || argsJson.isBlank()) {
+            return Map.of();
+        }
         try {
             return objectMapper.readValue(argsJson, Object.class);
         } catch (Exception ex) {
@@ -292,28 +226,13 @@ public class ChatStreamServiceImpl implements ChatStreamService {
         }
     }
 
+    /** 提取异常信息，为空时返回兜底文案 */
     private String safeMessage(Throwable ex) {
         String msg = ex.getMessage();
-        return (msg != null && !msg.isBlank()) ? msg : "AI 服务调用失败";
+        return (msg != null && !msg.isBlank()) ? msg : DEFAULT_ERROR_MESSAGE;
     }
 
-    /** 单轮消费结果 */
-    private record RoundResult(String content, List<ToolCallAccum> toolCalls) {
-    }
-
-    /** 单个工具调用的流式增量累积器 */
-    private static class ToolCallAccum {
-        final int index;
-        String id;
-        String name;
-        final StringBuilder arguments = new StringBuilder();
-
-        ToolCallAccum(int index) {
-            this.index = index;
-        }
-    }
-
-    /** 工具调用记录（落库 + 推 SSE） */
-    private record ToolCallRecord(String name, Object args, String output) {
+    /** 工具调用记录（落库，字段名与前端 ToolCallInfo 对齐） */
+    private record ToolCallRecord(String name, Object args, String output, String status) {
     }
 }

@@ -61,6 +61,8 @@ langchain4j:
       model-name: ${OPENAI_MODEL:deepseek-v4.1-flash}
       log-requests: true
       log-responses: true
+      # 解析模型流式返回的 reasoning_content（思考内容），透传为 PartialThinking 事件
+      return-thinking: true
 
 mybatis-plus:
   mapper-locations: classpath*:mapper/**/*.xml

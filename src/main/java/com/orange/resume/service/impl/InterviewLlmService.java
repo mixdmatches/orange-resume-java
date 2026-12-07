@@ -3,11 +3,16 @@ package com.orange.resume.service.impl;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.orange.resume.ai.AiClient;
-import com.orange.resume.ai.AiModels;
 import com.orange.resume.ai.prompt.AiPrompts;
 import com.orange.resume.pojo.entity.InterviewSession;
-import com.orange.resume.utils.PromptTemplate;
+import dev.langchain4j.data.message.ChatMessage;
+import dev.langchain4j.model.chat.ChatModel;
+import dev.langchain4j.model.chat.StreamingChatModel;
+import dev.langchain4j.model.chat.request.ChatRequest;
+import dev.langchain4j.model.chat.request.ResponseFormat;
+import dev.langchain4j.model.chat.response.ChatResponse;
+import dev.langchain4j.model.chat.response.StreamingChatResponseHandler;
+import dev.langchain4j.model.input.PromptTemplate;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -24,7 +29,8 @@ import java.util.stream.Collectors;
 @RequiredArgsConstructor
 public class InterviewLlmService {
 
-    private final AiClient aiClient;
+    private final ChatModel chatModel;
+    private final StreamingChatModel streamingChatModel;
     private final ObjectMapper objectMapper;
 
     /** 一道题的问答历史 */
@@ -68,9 +74,6 @@ public class InterviewLlmService {
             systemVars.put("roundIndex", roundIndex);
             systemVars.put("historyLength", history.size());
         }
-        String system = PromptTemplate.render(
-                isFirst ? AiPrompts.FIRST_QUESTION_SYSTEM : AiPrompts.FOLLOWUP_QUESTION_SYSTEM, systemVars);
-
         Map<String, Object> humanVars = new LinkedHashMap<>();
         humanVars.put("resumeText", nvl(session.getResumeText()));
         if (!isFirst) {
@@ -79,27 +82,44 @@ public class InterviewLlmService {
                     .map(h -> "【第 " + h.round() + " 题】" + h.question() + "\n【候选人回答】" + h.answer())
                     .collect(Collectors.joining("\n\n")));
         }
-        String human = PromptTemplate.render(
-                isFirst ? AiPrompts.FIRST_QUESTION_HUMAN : AiPrompts.FOLLOWUP_QUESTION_HUMAN, humanVars);
 
-        var messages = List.of(new AiModels.ChatMsg("system", system), new AiModels.ChatMsg("user", human));
-        var req = new AiModels.ChatRequest(null, messages, null, null, null, null, null);
-        return aiClient.stream(req)
-                .filter(t -> !t.done() && t.content() != null)
-                .map(AiModels.StreamToken::content);
+        List<ChatMessage> messages = List.of(
+                PromptTemplate.from(isFirst ? AiPrompts.FIRST_QUESTION_SYSTEM : AiPrompts.FOLLOWUP_QUESTION_SYSTEM)
+                        .apply(systemVars).toSystemMessage(),
+                PromptTemplate.from(isFirst ? AiPrompts.FIRST_QUESTION_HUMAN : AiPrompts.FOLLOWUP_QUESTION_HUMAN)
+                        .apply(humanVars).toUserMessage());
+        ChatRequest request = ChatRequest.builder().messages(messages).build();
+        return Flux.create(sink -> streamingChatModel.chat(request, new StreamingChatResponseHandler() {
+            @Override
+            public void onPartialResponse(String token) {
+                sink.next(token);
+            }
+
+            @Override
+            public void onCompleteResponse(ChatResponse response) {
+                sink.complete();
+            }
+
+            @Override
+            public void onError(Throwable error) {
+                sink.error(error);
+            }
+        }));
     }
 
     /** 单题评价（非流式 JSON），失败返回兜底值不阻塞流程 */
     public QuestionEvaluation evaluateAnswer(InterviewSession session, HistoryItem qa, int totalRounds) {
         String jdHint = jdHint(session, "评价时需参考候选人回答与岗位要求的匹配度");
-        var messages = List.of(
-                new AiModels.ChatMsg("system", PromptTemplate.render(AiPrompts.EVALUATE_ANSWER_SYSTEM,
-                        Map.of("roundIndex", qa.round(), "totalRounds", totalRounds, "jdHint", jdHint,
-                                "jsonFormat", AiPrompts.EVALUATION_JSON_FORMAT))),
-                new AiModels.ChatMsg("user", PromptTemplate.render(AiPrompts.EVALUATE_ANSWER_HUMAN,
-                        Map.of("question", nvl(qa.question()), "userAnswer", nvl(qa.answer())))));
+        List<ChatMessage> messages = List.of(
+                PromptTemplate.from(AiPrompts.EVALUATE_ANSWER_SYSTEM)
+                        .apply(Map.of("roundIndex", qa.round(), "totalRounds", totalRounds, "jdHint", jdHint,
+                                "jsonFormat", AiPrompts.EVALUATION_JSON_FORMAT))
+                        .toSystemMessage(),
+                PromptTemplate.from(AiPrompts.EVALUATE_ANSWER_HUMAN)
+                        .apply(Map.of("question", nvl(qa.question()), "userAnswer", nvl(qa.answer())))
+                        .toUserMessage());
         try {
-            String json = aiClient.chatJson(new AiModels.ChatRequest(null, messages, null, null, null, null, null));
+            String json = chatJson(messages);
             return parseEvaluation(json);
         } catch (Exception ex) {
             log.warn("[Interview] 评价第 {} 题失败，使用兜底值", qa.round(), ex);
@@ -114,16 +134,27 @@ public class InterviewLlmService {
         String allQaText = qaList.stream()
                 .map(q -> "--- 第 " + q.round() + " 题 ---\n问题：" + q.question() + "\n候选人回答：" + q.answer())
                 .collect(Collectors.joining("\n\n"));
-        var messages = List.of(
-                new AiModels.ChatMsg("system", PromptTemplate.render(AiPrompts.GENERATE_SUMMARY_SYSTEM,
-                        Map.of("jobHint", jobHint, "jdHint", jdHint, "jsonFormat", AiPrompts.SUMMARY_JSON_FORMAT))),
-                new AiModels.ChatMsg("user", PromptTemplate.render(AiPrompts.GENERATE_SUMMARY_HUMAN,
-                        Map.of("difficulty", nvl(session.getDifficulty()), "allQaText", allQaText))));
-        String json = aiClient.chatJson(new AiModels.ChatRequest(null, messages, null, null, null, null, null));
+        List<ChatMessage> messages = List.of(
+                PromptTemplate.from(AiPrompts.GENERATE_SUMMARY_SYSTEM)
+                        .apply(Map.of("jobHint", jobHint, "jdHint", jdHint, "jsonFormat", AiPrompts.SUMMARY_JSON_FORMAT))
+                        .toSystemMessage(),
+                PromptTemplate.from(AiPrompts.GENERATE_SUMMARY_HUMAN)
+                        .apply(Map.of("difficulty", nvl(session.getDifficulty()), "allQaText", allQaText))
+                        .toUserMessage());
+        String json = chatJson(messages);
         JsonNode root = readTree(json);
         ScoreDetail detail = parseScoreDetail(root);
         String summaryText = summaryTextOrFallback(root, detail);
         return new SummaryResult(detail, summaryText);
+    }
+
+    /** 非流式 JSON 调用：请求模型返回 json_object 并取文本内容 */
+    private String chatJson(List<ChatMessage> messages) {
+        ChatRequest request = ChatRequest.builder()
+                .messages(messages)
+                .responseFormat(ResponseFormat.JSON)
+                .build();
+        return chatModel.chat(request).aiMessage().text();
     }
 
     // ===================== 结构化解析 =====================
