@@ -115,20 +115,6 @@ public class ResumeServiceImpl implements ResumeService {
                 .in(Resume::getId, ids));
     }
 
-    @Override
-    public ResumeDuplicateVO duplicate(String resumeId) {
-        Resume source = getResumeWithOwnerCheck(resumeId);
-
-        Resume copy = new Resume();
-        copy.setId(UUID.randomUUID().toString().substring(0, 8));
-        copy.setUserId(LoginUser.current().userId());
-        copy.setTemplateId(source.getTemplateId());
-        copy.setTitle(source.getTitle() + " 副本");
-        copy.setContent(deepCopy(source.getContent()));
-        resumeMapper.insert(copy);
-        return new ResumeDuplicateVO(copy.getId());
-    }
-
     /**
      * 按 ID 读取并校验归属，不存在抛 40401，越权抛 40301
      */

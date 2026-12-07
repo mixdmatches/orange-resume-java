@@ -32,7 +32,4 @@ public interface ResumeService {
 
     /** 批量删除简历（只删属于当前用户的） */
     void deleteBatch(List<String> ids);
-
-    /** 复制简历，title 加「副本」后缀 */
-    ResumeDuplicateVO duplicate(String resumeId);
 }

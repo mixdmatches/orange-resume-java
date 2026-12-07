@@ -70,10 +70,4 @@ public class ResumeController {
         resumeService.deleteBatch(dto.ids());
         return Result.success(Map.of("success", true));
     }
-
-    @Operation(summary = "复制一份简历")
-    @PostMapping("/{id}/duplicate")
-    public Result<ResumeDuplicateVO> duplicate(@PathVariable("id") String id) {
-        return Result.success(resumeService.duplicate(id));
-    }
 }
