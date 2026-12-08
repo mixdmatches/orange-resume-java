@@ -3,8 +3,10 @@ package com.orange.resume.service.impl;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.orange.resume.ai.interview.InterviewAiService;
-import com.orange.resume.ai.interview.InterviewChatMemoryStore;
 import com.orange.resume.ai.interview.InterviewQuestionAiService;
+import com.orange.resume.ai.interview.memory.InterviewChatMemoryStore;
+import com.orange.resume.ai.interview.model.AnswerEvaluation;
+import com.orange.resume.ai.interview.model.InterviewSummaryResult;
 import com.orange.resume.pojo.entity.InterviewSession;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -73,7 +75,7 @@ public class InterviewLlmService {
     public QuestionEvaluation evaluateAnswer(InterviewSession session, HistoryItem qa, int totalRounds) {
         String jdHint = jdHint(session, "评价时需参考候选人回答与岗位要求的匹配度");
         try {
-            com.orange.resume.ai.interview.AnswerEvaluation raw = aiService.evaluateAnswer(
+            AnswerEvaluation raw = aiService.evaluateAnswer(
                     qa.round(), totalRounds, jdHint, nvl(qa.question()), nvl(qa.answer()));
             return normalizeEvaluation(raw);
         } catch (Exception ex) {
@@ -90,7 +92,7 @@ public class InterviewLlmService {
                 .map(q -> "--- 第 " + q.round() + " 题 ---\n问题：" + q.question() + "\n候选人回答：" + q.answer())
                 .collect(Collectors.joining("\n\n"));
 
-        com.orange.resume.ai.interview.InterviewSummaryResult raw =
+        InterviewSummaryResult raw =
                 aiService.generateSummary(jobHint, jdHint, nvl(session.getDifficulty()), allQaText);
 
         ScoreDetail detail = normalizeScoreDetail(raw);
@@ -106,7 +108,7 @@ public class InterviewLlmService {
 
     // ===================== 结构化结果归一化 =====================
 
-    private QuestionEvaluation normalizeEvaluation(com.orange.resume.ai.interview.AnswerEvaluation raw) {
+    private QuestionEvaluation normalizeEvaluation(AnswerEvaluation raw) {
         if (raw == null) {
             return fallbackEvaluation();
         }
@@ -124,13 +126,13 @@ public class InterviewLlmService {
                 "评价生成失败，请稍后重试。", List.of("建议稍后重新参加该题评价"));
     }
 
-    private ScoreDetail normalizeScoreDetail(com.orange.resume.ai.interview.InterviewSummaryResult raw) {
+    private ScoreDetail normalizeScoreDetail(InterviewSummaryResult raw) {
         if (raw == null) {
             return defaultScoreDetail();
         }
         List<ScoreDimension> dimensions = new ArrayList<>();
         if (raw.dimensions() != null) {
-            for (com.orange.resume.ai.interview.ScoreDimension d : raw.dimensions()) {
+            for (com.orange.resume.ai.interview.model.ScoreDimension d : raw.dimensions()) {
                 if (d == null) {
                     continue;
                 }

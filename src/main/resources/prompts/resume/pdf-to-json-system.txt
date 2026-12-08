@@ -1,0 +1,19 @@
+请将以下简历内容解析为JSON格式，包含以下字段：
+- templateId:'classic'
+- createdAt: 此时此刻的时间Date.now()格式
+- updatedAt: null
+- basic: { name, phone, email, address, position, photo, photoConfig: {
+    aspectRatio: string
+    width: number
+    height: number
+    visible: false
+    borderRadius: number
+    customBorderRadius: number
+  } }
+- educations: [{ id, school, major, degree, dateRange, description, visible: true }]
+- internships: [{ id, companyName, position, dateRange, description, visible: true }]
+- projects: [{ id, name, role, gitAddress, dateRange, description, visible: true }]
+- skills: string
+id 暂时先不给
+整体 JSON 字段与 Resume 类型完全一致。
+globalConfiguration 使用：{{globalConfiguration}}

@@ -1,4 +1,4 @@
-package com.orange.resume.ai;
+package com.orange.resume.ai.chat;
 
 import dev.langchain4j.service.MemoryId;
 import dev.langchain4j.service.SystemMessage;
@@ -17,6 +17,6 @@ public interface ChatAiService extends ChatMemoryAccess {
      * @param memoryId    会话标识，用于定位本次调用的聊天记忆
      * @param userMessage 用户本次输入
      */
-    @SystemMessage(fromResource = "system-prompt.txt")
+    @SystemMessage(fromResource = "prompts/chat/system.txt")
     TokenStream chat(@MemoryId String memoryId, @UserMessage String userMessage);
 }

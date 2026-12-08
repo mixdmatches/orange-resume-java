@@ -2,8 +2,8 @@ package com.orange.resume.service.impl;
 
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.orange.resume.ai.ChatAiService;
-import com.orange.resume.ai.ChatHistorySnapshot;
+import com.orange.resume.ai.chat.ChatAiService;
+import com.orange.resume.ai.memory.ChatHistorySnapshot;
 import com.orange.resume.common.exception.BizException;
 import com.orange.resume.common.result.ErrorCode;
 import com.orange.resume.mapper.AiSessionMapper;

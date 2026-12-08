@@ -1,6 +1,7 @@
-package com.orange.resume.ai;
+package com.orange.resume.ai.chat;
 
-import com.orange.resume.ai.tools.ResumeTool;
+import com.orange.resume.ai.chat.tools.ResumeTool;
+import com.orange.resume.ai.memory.DbChatMemoryStore;
 import dev.langchain4j.memory.chat.ChatMemoryProvider;
 import dev.langchain4j.memory.chat.MessageWindowChatMemory;
 import dev.langchain4j.model.chat.StreamingChatModel;

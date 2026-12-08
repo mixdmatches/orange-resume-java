@@ -1,4 +1,4 @@
-package com.orange.resume.ai;
+package com.orange.resume.ai.memory;
 
 import dev.langchain4j.data.message.ChatMessage;
 

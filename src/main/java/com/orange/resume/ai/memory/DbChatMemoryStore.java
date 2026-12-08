@@ -1,4 +1,4 @@
-package com.orange.resume.ai;
+package com.orange.resume.ai.memory;
 
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.orange.resume.mapper.AiSessionMessageMapper;

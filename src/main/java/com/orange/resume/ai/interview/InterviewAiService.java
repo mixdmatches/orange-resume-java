@@ -1,5 +1,7 @@
 package com.orange.resume.ai.interview;
 
+import com.orange.resume.ai.interview.model.AnswerEvaluation;
+import com.orange.resume.ai.interview.model.InterviewSummaryResult;
 import dev.langchain4j.service.SystemMessage;
 import dev.langchain4j.service.UserMessage;
 import dev.langchain4j.service.V;

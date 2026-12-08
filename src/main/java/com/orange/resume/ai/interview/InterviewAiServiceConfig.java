@@ -1,5 +1,6 @@
 package com.orange.resume.ai.interview;
 
+import com.orange.resume.ai.interview.memory.InterviewChatMemoryStore;
 import dev.langchain4j.memory.chat.MessageWindowChatMemory;
 import dev.langchain4j.model.chat.ChatModel;
 import dev.langchain4j.model.chat.StreamingChatModel;

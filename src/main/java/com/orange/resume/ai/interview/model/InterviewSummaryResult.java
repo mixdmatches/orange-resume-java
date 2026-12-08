@@ -1,4 +1,4 @@
-package com.orange.resume.ai.interview;
+package com.orange.resume.ai.interview.model;
 
 import dev.langchain4j.model.output.structured.Description;
 

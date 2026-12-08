@@ -1,4 +1,4 @@
-package com.orange.resume.ai.tools;
+package com.orange.resume.ai.chat.tools;
 
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.fasterxml.jackson.databind.ObjectMapper;
