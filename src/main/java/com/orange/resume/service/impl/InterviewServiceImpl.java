@@ -23,6 +23,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 import java.math.BigDecimal;
+import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -36,6 +37,12 @@ import java.util.concurrent.atomic.AtomicBoolean;
 public class InterviewServiceImpl implements InterviewService {
 
     private static final String DELETED = "deleted";
+
+    /** 面试流程状态：已创建 / 等待作答 / 总结生成中 / 已结束 */
+    private static final String STEP_CREATED = "created";
+    private static final String STEP_WAITING_ANSWER = "waiting_answer";
+    private static final String STEP_FINISHING = "finishing";
+    private static final String STEP_FINISHED = "finished";
 
     private final AiSessionMapper sessionMapper;
     private final AiSessionMessageMapper messageMapper;
@@ -65,7 +72,7 @@ public class InterviewServiceImpl implements InterviewService {
         interview.setDifficulty(dto.difficulty() == null ? "medium" : dto.difficulty());
         interview.setCategory(dto.category());
         interview.setQuestionCount(dto.questionCount() == null ? 5 : dto.questionCount());
-        interview.setCurrentStep("created");
+        interview.setCurrentStep(STEP_CREATED);
         interviewMapper.insert(interview);
 
         return serializeInterviewSession(session, interview);
@@ -92,7 +99,7 @@ public class InterviewServiceImpl implements InterviewService {
                     String.valueOf(session.getId()), session.getTitle(),
                     interview == null || interview.getDifficulty() == null ? "medium" : interview.getDifficulty(),
                     interview == null ? null : interview.getJobTitle(),
-                    interview == null ? "created" : interview.getCurrentStep(),
+                    interview == null ? STEP_CREATED : interview.getCurrentStep(),
                     interview == null ? 0 : interview.getCurrentRound(),
                     interview == null ? 5 : interview.getQuestionCount(),
                     interview == null ? null : interview.getTotalScore(),
@@ -143,7 +150,7 @@ public class InterviewServiceImpl implements InterviewService {
         result.put("jobTitle", interview == null ? null : interview.getJobTitle());
         result.put("difficulty", interview == null ? "medium" : nvl(interview.getDifficulty(), "medium"));
         result.put("category", interview == null ? null : interview.getCategory());
-        result.put("currentStep", interview == null ? "created" : nvl(interview.getCurrentStep(), "created"));
+        result.put("currentStep", interview == null ? STEP_CREATED : nvl(interview.getCurrentStep(), STEP_CREATED));
         result.put("totalRounds", interview == null ? 5 : interview.getQuestionCount());
         result.put("answeredRounds", answers.size());
         result.put("totalScore", interview == null ? null : interview.getTotalScore());
@@ -172,7 +179,7 @@ public class InterviewServiceImpl implements InterviewService {
     @Override
     public SseEmitter startInterview(Long id) {
         InterviewCtx ctx = findOwnedInterview(id);
-        if (!"created".equals(ctx.interview().getCurrentStep())) {
+        if (!STEP_CREATED.equals(ctx.interview().getCurrentStep())) {
             throw new BizException(ErrorCode.BAD_REQUEST, "面试已开始，请继续作答");
         }
         InterviewSession upd = new InterviewSession();
@@ -189,7 +196,7 @@ public class InterviewServiceImpl implements InterviewService {
     public Map<String, Object> submitAnswer(Long id, String content) {
         InterviewCtx ctx = findOwnedInterview(id);
         InterviewSession interview = ctx.interview();
-        if (!"waiting_answer".equals(interview.getCurrentStep())) {
+        if (!STEP_WAITING_ANSWER.equals(interview.getCurrentStep())) {
             throw new BizException(ErrorCode.BAD_REQUEST, "当前没有待回答的题目");
         }
         int currentRound = interview.getCurrentRound() == null ? 0 : interview.getCurrentRound();
@@ -204,10 +211,22 @@ public class InterviewServiceImpl implements InterviewService {
     @Override
     public SseEmitter askNext(Long id) {
         InterviewCtx ctx = findOwnedInterview(id);
-        SseEmitter emitter = sseHelper.create();
         InterviewSession interview = ctx.interview();
         int currentRound = interview.getCurrentRound() == null ? 0 : interview.getCurrentRound();
-        if (currentRound >= interview.getQuestionCount()) {
+        // 防止跳过作答直接空转轮次：已出题但未作答时不允许进入下一轮
+        if (currentRound > 0 && !hasAnswer(id, currentRound)) {
+            throw new BizException(ErrorCode.BAD_REQUEST, "当前题尚未作答，请先提交回答");
+        }
+        // 首题经 /ask 触发时补记开始时间，保证面试时长可计算
+        markStartedIfAbsent(id, interview);
+        boolean lastRound = currentRound >= interview.getQuestionCount();
+        // 进入总结前原子抢占 finishing 态：并发请求只有一个能成功，避免重复生成总结与逐题评价
+        if (lastRound) {
+            claimFinishing(id);
+        }
+
+        SseEmitter emitter = sseHelper.create();
+        if (lastRound) {
             sseHelper.execute(() -> summarize(emitter, ctx));
         } else {
             sseHelper.execute(() -> askQuestion(emitter, ctx));
@@ -218,6 +237,12 @@ public class InterviewServiceImpl implements InterviewService {
     @Override
     public SseEmitter finishInterview(Long id) {
         InterviewCtx ctx = findOwnedInterview(id);
+        // 零回答时生成总结只会得到一份凭空的总评，直接拒绝
+        if (answeredCount(id) == 0) {
+            throw new BizException(ErrorCode.BAD_REQUEST, "尚未作答任何题目，无法生成总结");
+        }
+        // 原子抢占 finishing 态，并发 /finish 只有一个能成功
+        claimFinishing(id);
         SseEmitter emitter = sseHelper.create();
         sseHelper.execute(() -> summarize(emitter, ctx));
         return emitter;
@@ -260,7 +285,7 @@ public class InterviewServiceImpl implements InterviewService {
             result = llmService.generateSummary(ctx.interview(), qaList);
         } catch (Exception ex) {
             sseHelper.send(emitter, Map.of("event", "error", "message", safeMessage(ex)));
-            updateStep(ctx.session().getId(), "finished");
+            markFinished(ctx);
             sseHelper.complete(emitter);
             return;
         }
@@ -271,7 +296,7 @@ public class InterviewServiceImpl implements InterviewService {
                 "totalScore", result.scoreDetail().overallScore(),
                 "summary", result.summaryText(),
                 "scoreDetail", result.scoreDetail()));
-        updateStep(ctx.session().getId(), "finished");
+        markFinished(ctx);
         sseHelper.complete(emitter);
         runSilentEvaluate(ctx);
     }
@@ -305,8 +330,11 @@ public class InterviewServiceImpl implements InterviewService {
         if (interview == null) {
             throw new BizException(ErrorCode.BAD_REQUEST, "该会话不是面试会话");
         }
-        if ("finished".equals(interview.getCurrentStep())) {
+        if (STEP_FINISHED.equals(interview.getCurrentStep())) {
             throw new BizException(ErrorCode.BAD_REQUEST, "面试已结束");
+        }
+        if (STEP_FINISHING.equals(interview.getCurrentStep())) {
+            throw new BizException(ErrorCode.BAD_REQUEST, "总结生成中，请勿重复提交");
         }
         return new InterviewCtx(session, interview);
     }
@@ -339,11 +367,17 @@ public class InterviewServiceImpl implements InterviewService {
         return 0;
     }
 
+    /** 指定轮次是否已有非空回答 */
     private boolean hasAnswer(Long sessionId, int round) {
-        List<AiSessionMessage> answers = messageMapper.selectList(Wrappers.<AiSessionMessage>lambdaQuery()
-                .eq(AiSessionMessage::getSessionId, sessionId)
-                .eq(AiSessionMessage::getKind, "answer"));
-        return answers.stream().anyMatch(m -> roundOf(m) == round);
+        return getHistory(sessionId).stream()
+                .anyMatch(h -> h.round() == round && !h.answer().isBlank());
+    }
+
+    /** 已作答的轮次数 */
+    private long answeredCount(Long sessionId) {
+        return getHistory(sessionId).stream()
+                .filter(h -> !h.answer().isBlank())
+                .count();
     }
 
     private void saveMessage(Long sessionId, String role, String kind, String content, Map<String, Object> extra) {
@@ -383,11 +417,51 @@ public class InterviewServiceImpl implements InterviewService {
         interviewMapper.updateById(upd);
     }
 
-    private void updateStep(Long sessionId, String step) {
+    /** 补记开始时间：首题经 /ask 触发时 startedAt 仍为空，需补上以便计算时长 */
+    private void markStartedIfAbsent(Long sessionId, InterviewSession interview) {
+        if (interview.getStartedAt() != null) {
+            return;
+        }
         InterviewSession upd = new InterviewSession();
         upd.setSessionId(sessionId);
-        upd.setCurrentStep(step);
+        upd.setStartedAt(LocalDateTime.now());
         interviewMapper.updateById(upd);
+    }
+
+    /**
+     * 原子抢占「总结生成中」状态：仅当当前状态既非 finished 也非 finishing 时才更新成功。
+     * 依靠数据库单条 UPDATE 的行级原子性，并发请求中只有一个影响行数为 1，
+     * 其余为 0 并抛出异常，从而杜绝重复生成总结、重复写入逐题评价。
+     */
+    private void claimFinishing(Long sessionId) {
+        int updated = interviewMapper.update(null, Wrappers.<InterviewSession>lambdaUpdate()
+                .set(InterviewSession::getCurrentStep, STEP_FINISHING)
+                .eq(InterviewSession::getSessionId, sessionId)
+                .and(w -> w.isNull(InterviewSession::getCurrentStep)
+                        .or()
+                        .notIn(InterviewSession::getCurrentStep, List.of(STEP_FINISHED, STEP_FINISHING))));
+        if (updated == 0) {
+            throw new BizException(ErrorCode.BAD_REQUEST, "面试已结束或正在生成总结，请勿重复提交");
+        }
+    }
+
+    /** 标记面试结束：置为 finished 并写入面试时长（开始时间缺失时时长留空） */
+    private void markFinished(InterviewCtx ctx) {
+        InterviewSession upd = new InterviewSession();
+        upd.setSessionId(ctx.session().getId());
+        upd.setCurrentStep(STEP_FINISHED);
+        upd.setDurationSec(durationSecOf(ctx.interview()));
+        interviewMapper.updateById(upd);
+    }
+
+    /** 面试时长（秒）：从开始时间到此刻，缺失开始时间时返回 null */
+    private Integer durationSecOf(InterviewSession interview) {
+        LocalDateTime startedAt = interview == null ? null : interview.getStartedAt();
+        if (startedAt == null) {
+            return null;
+        }
+        long seconds = Duration.between(startedAt, LocalDateTime.now()).getSeconds();
+        return (int) Math.max(0L, seconds);
     }
 
     // ===================== 原有辅助 =====================
