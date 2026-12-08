@@ -3,6 +3,8 @@ package com.orange.resume.service.impl;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.orange.resume.ai.interview.InterviewAiService;
+import com.orange.resume.ai.interview.InterviewChatMemoryStore;
+import com.orange.resume.ai.interview.InterviewQuestionAiService;
 import com.orange.resume.pojo.entity.InterviewSession;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -20,6 +22,8 @@ import java.util.stream.Collectors;
 public class InterviewLlmService {
 
     private final InterviewAiService aiService;
+    private final InterviewQuestionAiService questionAiService;
+    private final InterviewChatMemoryStore memoryStore;
     private final ObjectMapper objectMapper;
 
     /** 一道题的问答历史 */
@@ -45,23 +49,24 @@ public class InterviewLlmService {
     public record SummaryResult(ScoreDetail scoreDetail, String summaryText) {
     }
 
-    /** 流式出题：返回题目内容增量（思考过程走 PartialThinking 事件，不会混入本流） */
-    public Flux<String> streamQuestion(InterviewSession session, int roundIndex, List<HistoryItem> history) {
+    /**
+     * 流式出题：返回题目内容增量（思考过程走 PartialThinking 事件，不会混入本流）。
+     *
+     * <p>简历与历史问答均由 InterviewChatMemoryStore 还原为多轮对话消息，
+     * 此处只需给出本轮的触发指令，不再重复携带简历与历史文本。
+     */
+    public Flux<String> streamQuestion(InterviewSession session, int roundIndex) {
+        String memoryId = String.valueOf(session.getSessionId());
         String jobHint = jobHint(session.getJobTitle());
         String jdHint = jdHint(session, "出题时需紧扣岗位要求考察候选人匹配度");
         String difficulty = nvl(session.getDifficulty());
         String difficultyHint = difficultyHint(session.getDifficulty());
-        String resumeText = nvl(session.getResumeText());
 
-        if (history.isEmpty()) {
-            return aiService.firstQuestion(jobHint, jdHint, session.getQuestionCount(),
-                    difficulty, difficultyHint, resumeText);
-        }
-        String historyText = history.stream()
-                .map(h -> "【第 " + h.round() + " 题】" + h.question() + "\n【候选人回答】" + h.answer())
-                .collect(Collectors.joining("\n\n"));
-        return aiService.followupQuestion(jobHint, jdHint, session.getQuestionCount(),
-                difficulty, difficultyHint, roundIndex, history.size(), resumeText, historyText);
+        // 每轮出题前清空系统提示词缓存，避免上一轮的系统消息残留叠加
+        memoryStore.reset(memoryId);
+        return questionAiService.askQuestion(memoryId, jobHint, jdHint, session.getQuestionCount(),
+                difficulty, difficultyHint, roundIndex,
+                roundIndex <= 1 ? "现在开始面试，请提出第 1 个问题。" : "请提出第 " + roundIndex + " 个问题。");
     }
 
     /** 单题评价（非流式），失败返回兜底值不阻塞流程 */

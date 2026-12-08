@@ -5,15 +5,10 @@ import dev.langchain4j.memory.chat.ChatMemoryProvider;
 import dev.langchain4j.memory.chat.MessageWindowChatMemory;
 import dev.langchain4j.model.chat.StreamingChatModel;
 import dev.langchain4j.service.AiServices;
-import dev.langchain4j.store.memory.chat.ChatMemoryStore;
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
-/**
- * 对话助手 AI 服务的装配配置。
- * 通过显式构建而非 @AiService 注解，以便设置 maxToolCallingRoundTrips 等注解无法表达的参数。
- */
 @Configuration
 @RequiredArgsConstructor
 public class ChatAiServiceConfig {
@@ -24,8 +19,12 @@ public class ChatAiServiceConfig {
     /** 单次对话允许的最大工具调用轮次，防止模型异常时无限重试 */
     private static final int MAX_TOOL_CALLING_ROUND_TRIPS = 8;
 
-    /** 以数据库为历史真源的聊天记忆存储 */
-    private final ChatMemoryStore chatMemoryStore;
+    /**
+     * 以数据库为历史真源的聊天记忆存储。
+     * 注入具体类型而非 ChatMemoryStore 接口：面试模块另有 InterviewChatMemoryStore
+     * 实现同一接口，按接口注入会产生候选歧义导致启动失败。
+     */
+    private final DbChatMemoryStore chatMemoryStore;
 
     /**
      * 每个 memoryId（会话 ID）创建一个滑动窗口记忆，历史由 ChatMemoryStore 从数据库读取。

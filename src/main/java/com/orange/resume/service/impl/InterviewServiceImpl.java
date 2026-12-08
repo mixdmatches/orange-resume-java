@@ -38,10 +38,14 @@ public class InterviewServiceImpl implements InterviewService {
 
     private static final String DELETED = "deleted";
 
-    /** 面试流程状态：已创建 / 等待作答 / 总结生成中 / 已结束 */
+    /**
+     * 面试流程状态：已创建 / 等待作答 / 总结生成中 / 已结束。
+     * 取值必须落在 interview_session.currentStep 的 ENUM 定义内，
+     * 否则 MySQL 严格模式会抛 Data truncated for column 'currentStep'。
+     */
     private static final String STEP_CREATED = "created";
     private static final String STEP_WAITING_ANSWER = "waiting_answer";
-    private static final String STEP_FINISHING = "finishing";
+    private static final String STEP_SUMMARIZING = "summarizing";
     private static final String STEP_FINISHED = "finished";
 
     private final AiSessionMapper sessionMapper;
@@ -220,7 +224,7 @@ public class InterviewServiceImpl implements InterviewService {
         // 首题经 /ask 触发时补记开始时间，保证面试时长可计算
         markStartedIfAbsent(id, interview);
         boolean lastRound = currentRound >= interview.getQuestionCount();
-        // 进入总结前原子抢占 finishing 态：并发请求只有一个能成功，避免重复生成总结与逐题评价
+        // 进入总结前原子抢占 summarizing 态：并发请求只有一个能成功，避免重复生成总结与逐题评价
         if (lastRound) {
             claimFinishing(id);
         }
@@ -241,7 +245,7 @@ public class InterviewServiceImpl implements InterviewService {
         if (answeredCount(id) == 0) {
             throw new BizException(ErrorCode.BAD_REQUEST, "尚未作答任何题目，无法生成总结");
         }
-        // 原子抢占 finishing 态，并发 /finish 只有一个能成功
+        // 原子抢占 summarizing 态，并发 /finish 只有一个能成功
         claimFinishing(id);
         SseEmitter emitter = sseHelper.create();
         sseHelper.execute(() -> summarize(emitter, ctx));
@@ -252,14 +256,13 @@ public class InterviewServiceImpl implements InterviewService {
     private void askQuestion(SseEmitter emitter, InterviewCtx ctx) {
         InterviewSession session = ctx.interview();
         int roundIndex = (session.getCurrentRound() == null ? 0 : session.getCurrentRound()) + 1;
-        List<InterviewLlmService.HistoryItem> history = getHistory(ctx.session().getId());
 
         sseHelper.send(emitter, Map.of("event", "question_start", "round", roundIndex,
                 "totalRounds", session.getQuestionCount()));
         StringBuilder full = new StringBuilder();
         AtomicBoolean failed = new AtomicBoolean(false);
         try {
-            for (String chunk : llmService.streamQuestion(session, roundIndex, history).toIterable()) {
+            for (String chunk : llmService.streamQuestion(session, roundIndex).toIterable()) {
                 full.append(chunk);
                 sseHelper.send(emitter, Map.of("event", "question", "content", chunk));
             }
@@ -270,7 +273,7 @@ public class InterviewServiceImpl implements InterviewService {
         if (!failed.get()) {
             saveMessage(ctx.session().getId(), "assistant", "question", full.toString(),
                     Map.<String, Object>of("roundIndex", roundIndex));
-            updateRoundAndStep(ctx.session().getId(), roundIndex, "waiting_answer");
+            updateRoundAndStep(ctx.session().getId(), roundIndex, STEP_WAITING_ANSWER);
             sseHelper.send(emitter, Map.of("event", "question_done", "round", roundIndex,
                     "totalRounds", session.getQuestionCount()));
         }
@@ -333,7 +336,7 @@ public class InterviewServiceImpl implements InterviewService {
         if (STEP_FINISHED.equals(interview.getCurrentStep())) {
             throw new BizException(ErrorCode.BAD_REQUEST, "面试已结束");
         }
-        if (STEP_FINISHING.equals(interview.getCurrentStep())) {
+        if (STEP_SUMMARIZING.equals(interview.getCurrentStep())) {
             throw new BizException(ErrorCode.BAD_REQUEST, "总结生成中，请勿重复提交");
         }
         return new InterviewCtx(session, interview);
@@ -429,17 +432,17 @@ public class InterviewServiceImpl implements InterviewService {
     }
 
     /**
-     * 原子抢占「总结生成中」状态：仅当当前状态既非 finished 也非 finishing 时才更新成功。
+     * 原子抢占「总结生成中」状态：仅当当前状态既非 finished 也非 summarizing 时才更新成功。
      * 依靠数据库单条 UPDATE 的行级原子性，并发请求中只有一个影响行数为 1，
      * 其余为 0 并抛出异常，从而杜绝重复生成总结、重复写入逐题评价。
      */
     private void claimFinishing(Long sessionId) {
         int updated = interviewMapper.update(null, Wrappers.<InterviewSession>lambdaUpdate()
-                .set(InterviewSession::getCurrentStep, STEP_FINISHING)
+                .set(InterviewSession::getCurrentStep, STEP_SUMMARIZING)
                 .eq(InterviewSession::getSessionId, sessionId)
                 .and(w -> w.isNull(InterviewSession::getCurrentStep)
                         .or()
-                        .notIn(InterviewSession::getCurrentStep, List.of(STEP_FINISHED, STEP_FINISHING))));
+                        .notIn(InterviewSession::getCurrentStep, List.of(STEP_FINISHED, STEP_SUMMARIZING))));
         if (updated == 0) {
             throw new BizException(ErrorCode.BAD_REQUEST, "面试已结束或正在生成总结，请勿重复提交");
         }

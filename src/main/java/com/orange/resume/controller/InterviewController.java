@@ -2,12 +2,12 @@ package com.orange.resume.controller;
 
 import com.orange.resume.common.result.Result;
 import com.orange.resume.pojo.dto.CreateInterviewDTO;
+import com.orange.resume.pojo.dto.SubmitAnswerDTO;
 import com.orange.resume.pojo.vo.InterviewListVO;
 import com.orange.resume.service.InterviewService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
-import jakarta.validation.constraints.NotBlank;
 import lombok.RequiredArgsConstructor;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.http.MediaType;
@@ -70,8 +70,8 @@ public class InterviewController {
     @Operation(summary = "提交当前题的回答（非流式）")
     @PostMapping("/{id}/answer")
     public Result<Map<String, Object>> answer(@PathVariable("id") Long id,
-                                              @NotBlank(message = "回答内容不能为空") @RequestBody String content) {
-        return Result.success(interviewService.submitAnswer(id, content));
+                                              @Valid @RequestBody SubmitAnswerDTO dto) {
+        return Result.success(interviewService.submitAnswer(id, dto.content()));
     }
 
     @Operation(summary = "（SSE 流式）获取下一题或生成总结")
