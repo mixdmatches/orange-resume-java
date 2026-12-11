@@ -32,6 +32,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.stream.Collectors;
 
 @Slf4j
 @Service
@@ -99,20 +100,33 @@ public class InterviewServiceImpl implements InterviewService {
                 .eq(AiSession::getType, "interview")
                 .ne(AiSession::getStatus, DELETED));
 
-        List<InterviewListItemVO> items = rows.stream().map(session -> {
-            InterviewSession interview = interviewMapper.selectById(session.getId());
-            return new InterviewListItemVO(
-                    String.valueOf(session.getId()), session.getTitle(),
-                    interview == null || interview.getDifficulty() == null ? "medium" : interview.getDifficulty(),
-                    interview == null ? null : interview.getJobTitle(),
-                    interview == null ? STEP_CREATED : interview.getCurrentStep(),
-                    interview == null ? 0 : interview.getCurrentRound(),
-                    interview == null ? 5 : interview.getQuestionCount(),
-                    interview == null ? null : interview.getTotalScore(),
-                    TimeUtil.toInstant(session.getCreatedAt()),
-                    TimeUtil.toInstant(session.getUpdatedAt()));
-        }).toList();
+        // 批量取面试扩展信息，避免循环内逐条查询（N+1）
+        List<Long> sessionIds = rows.stream().map(AiSession::getId).toList();
+        Map<Long, InterviewSession> interviewMap = sessionIds.isEmpty()
+                ? Map.of()
+                : interviewMapper.selectList(Wrappers.<InterviewSession>lambdaQuery()
+                        .in(InterviewSession::getSessionId, sessionIds))
+                        .stream()
+                        .collect(Collectors.toMap(InterviewSession::getSessionId, i -> i));
+
+        List<InterviewListItemVO> items = rows.stream()
+                .map(session -> toListItemVO(session, interviewMap.get(session.getId())))
+                .toList();
         return new InterviewListVO(items, total, page, pageSize);
+    }
+
+    /** 面试列表项：interview_session 与 ai_session 事务内强绑定，字段均 NOT NULL 有默认值 */
+    private InterviewListItemVO toListItemVO(AiSession session, InterviewSession interview) {
+        return new InterviewListItemVO(
+                String.valueOf(session.getId()), session.getTitle(),
+                interview.getDifficulty(),
+                interview.getJobTitle(),
+                interview.getCurrentStep(),
+                interview.getCurrentRound(),
+                interview.getQuestionCount(),
+                interview.getTotalScore(),
+                TimeUtil.toInstant(session.getCreatedAt()),
+                TimeUtil.toInstant(session.getUpdatedAt()));
     }
 
     @Override
