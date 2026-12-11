@@ -4,11 +4,11 @@ import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.orange.resume.common.exception.BizException;
 import com.orange.resume.common.result.ErrorCode;
 import com.orange.resume.mapper.AiSessionMapper;
-import com.orange.resume.mapper.AiSessionMessageMapper;
+import com.orange.resume.mapper.InterviewRoundMapper;
 import com.orange.resume.mapper.InterviewSessionMapper;
 import com.orange.resume.pojo.dto.CreateInterviewDTO;
 import com.orange.resume.pojo.entity.AiSession;
-import com.orange.resume.pojo.entity.AiSessionMessage;
+import com.orange.resume.pojo.entity.InterviewRound;
 import com.orange.resume.pojo.entity.InterviewSession;
 import com.orange.resume.pojo.vo.InterviewListItemVO;
 import com.orange.resume.pojo.vo.InterviewListVO;
@@ -51,8 +51,8 @@ public class InterviewServiceImpl implements InterviewService {
     private static final String STEP_FINISHED = "finished";
 
     private final AiSessionMapper sessionMapper;
-    private final AiSessionMessageMapper messageMapper;
     private final InterviewSessionMapper interviewMapper;
+    private final InterviewRoundMapper roundMapper;
     private final InterviewLlmService llmService;
     private final SseHelper sseHelper;
 
@@ -119,27 +119,26 @@ public class InterviewServiceImpl implements InterviewService {
     public Map<String, Object> getInterview(Long id) {
         AiSession session = requireOwnedSession(id);
         InterviewSession interview = interviewMapper.selectById(id);
-        List<AiSessionMessage> messages = messageMapper.selectList(
-                Wrappers.<AiSessionMessage>lambdaQuery()
-                        .eq(AiSessionMessage::getSessionId, id)
-                        .orderByAsc(AiSessionMessage::getId));
+        List<InterviewRound> rounds = roundMapper.selectList(
+                Wrappers.<InterviewRound>lambdaQuery()
+                        .eq(InterviewRound::getSessionId, id)
+                        .orderByAsc(InterviewRound::getRoundIndex));
 
         List<Map<String, Object>> questions = new ArrayList<>();
         List<Map<String, Object>> answers = new ArrayList<>();
         long promptTokens = 0;
         long completionTokens = 0;
 
-        for (AiSessionMessage message : messages) {
-            Map<String, Object> extra = message.getExtra() == null ? Map.of() : message.getExtra();
-            int roundIndex = extra.get("roundIndex") instanceof Number n ? n.intValue() : 0;
-            promptTokens += message.getPromptTokens() == null ? 0 : message.getPromptTokens();
-            completionTokens += message.getCompletionTokens() == null ? 0 : message.getCompletionTokens();
-            if ("question".equals(message.getKind())) {
-                questions.add(Map.of("roundIndex", roundIndex, "question",
-                        message.getContent() == null ? "" : message.getContent()));
-            } else if ("answer".equals(message.getKind())) {
-                answers.add(Map.of("roundIndex", roundIndex, "content",
-                        message.getContent() == null ? "" : message.getContent()));
+        for (InterviewRound round : rounds) {
+            promptTokens += round.getPromptTokens() == null ? 0 : round.getPromptTokens();
+            completionTokens += round.getCompletionTokens() == null ? 0 : round.getCompletionTokens();
+            if (round.getQuestion() != null && !round.getQuestion().isBlank()) {
+                questions.add(Map.of("roundIndex", round.getRoundIndex() == null ? 0 : round.getRoundIndex(),
+                        "question", round.getQuestion()));
+            }
+            if (round.getAnswer() != null && !round.getAnswer().isBlank()) {
+                answers.add(Map.of("roundIndex", round.getRoundIndex() == null ? 0 : round.getRoundIndex(),
+                        "content", round.getAnswer()));
             }
         }
 
@@ -223,7 +222,7 @@ public class InterviewServiceImpl implements InterviewService {
         if (hasAnswer(id, currentRound)) {
             throw new BizException(ErrorCode.BAD_REQUEST, "本题已作答，请获取下一题");
         }
-        saveMessage(id, "user", "answer", content, Map.<String, Object>of("roundIndex", currentRound));
+        saveAnswer(id, currentRound, content);
         boolean isLastRound = currentRound >= interview.getQuestionCount();
         return Map.of("answerRound", currentRound, "isLastRound", isLastRound);
     }
@@ -363,19 +362,37 @@ public class InterviewServiceImpl implements InterviewService {
         interviewMapper.updateById(upd);
     }
 
-    /** 落库题目，附带出题调用的 token 用量 */
+    /** 落库题目到轮次表，附带出题调用的 token 用量与当前考察维度 */
     private void saveQuestion(Long sessionId, int round, String content, TokenUsage usage) {
-        AiSessionMessage msg = new AiSessionMessage();
-        msg.setSessionId(sessionId);
-        msg.setRole("assistant");
-        msg.setKind("question");
-        msg.setContent(content);
-        msg.setExtra(Map.<String, Object>of("roundIndex", round));
+        InterviewRound roundRow = new InterviewRound();
+        roundRow.setSessionId(sessionId);
+        roundRow.setRoundIndex(round);
+        roundRow.setQuestion(content);
+        roundRow.setDimension(currentDimensionName(sessionId));
         if (usage != null) {
-            msg.setPromptTokens(usage.inputTokenCount());
-            msg.setCompletionTokens(usage.outputTokenCount());
+            roundRow.setPromptTokens(usage.inputTokenCount());
+            roundRow.setCompletionTokens(usage.outputTokenCount());
         }
-        messageMapper.insert(msg);
+        roundMapper.insert(roundRow);
+    }
+
+    /** 回填本轮作答文本（按 sessionId + roundIndex 定位轮次行） */
+    private void saveAnswer(Long sessionId, int round, String content) {
+        InterviewRound upd = new InterviewRound();
+        upd.setAnswer(content);
+        roundMapper.update(upd, Wrappers.<InterviewRound>lambdaUpdate()
+                .eq(InterviewRound::getSessionId, sessionId)
+                .eq(InterviewRound::getRoundIndex, round));
+    }
+
+    /** 当前轮的考察维度名称：取计划中最后一个已覆盖维度，无计划时为 null */
+    private String currentDimensionName(Long sessionId) {
+        InterviewSession current = interviewMapper.selectById(sessionId);
+        if (current == null) {
+            return null;
+        }
+        List<String> covered = current.getCoveredDimensions();
+        return (covered == null || covered.isEmpty()) ? null : covered.get(covered.size() - 1);
     }
 
     /** 生成总结评分：推 summary_start → summary → done → 落库（总结 + 逐题评价）→ finished */
@@ -430,29 +447,17 @@ public class InterviewServiceImpl implements InterviewService {
     private record InterviewCtx(AiSession session, InterviewSession interview) {
     }
 
-    /** 查询历史问答（question 与 answer 按 round 配对） */
+    /** 查询历史问答：直接从轮次表按轮次升序读取 */
     private List<InterviewLlmService.HistoryItem> getHistory(Long sessionId) {
-        List<AiSessionMessage> rows = messageMapper.selectList(Wrappers.<AiSessionMessage>lambdaQuery()
-                .eq(AiSessionMessage::getSessionId, sessionId)
-                .in(AiSessionMessage::getKind, List.of("question", "answer"))
-                .orderByAsc(AiSessionMessage::getId));
-        Map<Integer, String[]> pairs = new LinkedHashMap<>();
-        for (AiSessionMessage m : rows) {
-            int round = roundOf(m);
-            String[] pair = pairs.computeIfAbsent(round, k -> new String[2]);
-            if ("question".equals(m.getKind())) pair[0] = m.getContent();
-            else pair[1] = m.getContent();
-        }
+        List<InterviewRound> rounds = roundMapper.selectList(Wrappers.<InterviewRound>lambdaQuery()
+                .eq(InterviewRound::getSessionId, sessionId)
+                .orderByAsc(InterviewRound::getRoundIndex));
         List<InterviewLlmService.HistoryItem> list = new ArrayList<>();
-        pairs.forEach((round, pair) -> list.add(
-                new InterviewLlmService.HistoryItem(round, nvl(pair[0], ""), nvl(pair[1], ""))));
+        for (InterviewRound r : rounds) {
+            int round = r.getRoundIndex() == null ? 0 : r.getRoundIndex();
+            list.add(new InterviewLlmService.HistoryItem(round, nvl(r.getQuestion(), ""), nvl(r.getAnswer(), "")));
+        }
         return list;
-    }
-
-    private int roundOf(AiSessionMessage m) {
-        Map<String, Object> extra = m.getExtra();
-        if (extra != null && extra.get("roundIndex") instanceof Number n) return n.intValue();
-        return 0;
     }
 
     /** 指定轮次是否已有非空回答 */
@@ -468,16 +473,6 @@ public class InterviewServiceImpl implements InterviewService {
                 .count();
     }
 
-    private void saveMessage(Long sessionId, String role, String kind, String content, Map<String, Object> extra) {
-        AiSessionMessage msg = new AiSessionMessage();
-        msg.setSessionId(sessionId);
-        msg.setRole(role);
-        msg.setKind(kind);
-        msg.setContent(content);
-        msg.setExtra(extra);
-        messageMapper.insert(msg);
-    }
-
     private void saveSummary(Long sessionId, InterviewLlmService.SummaryResult result) {
         InterviewSession upd = new InterviewSession();
         upd.setSessionId(sessionId);
@@ -485,7 +480,7 @@ public class InterviewServiceImpl implements InterviewService {
         upd.setSummary(result.summaryText());
         upd.setScoreDetail(llmService.scoreDetailToMap(result.scoreDetail()));
         interviewMapper.updateById(upd);
-        saveTokenUsage(sessionId, result.tokenUsage());
+        logTokenUsage(sessionId, result.tokenUsage());
     }
 
     /** 评分生成失败时，把失败原因落库到 summary，历史详情可见，避免"已结束但无评价"静默 */
@@ -497,14 +492,10 @@ public class InterviewServiceImpl implements InterviewService {
     }
 
     /**
-     * 将 token 用量写入一条诊断消息，便于成本观测。
-     *
-     * <p>这是旁路观测，失败绝不能影响主流程（否则会中断 summarize 的状态机推进）：
-     * 内部 catch 所有异常仅记日志。kind 固定用 "normal"（ai_session_message.kind 是 ENUM，
-     * 取值仅 question/answer/evaluation/normal，"summary" 越界会触发 Data truncated），
-     * 与普通消息的区分靠 extra 里的 usage 标记。
+     * 记录总结生成的 token 用量，仅作成本观测的旁路日志。
+     * 面试业务数据已全部走 interview_round 表，不再写消息表。
      */
-    private void saveTokenUsage(Long sessionId, dev.langchain4j.model.output.TokenUsage usage) {
+    private void logTokenUsage(Long sessionId, dev.langchain4j.model.output.TokenUsage usage) {
         if (usage == null) {
             return;
         }
@@ -513,19 +504,8 @@ public class InterviewServiceImpl implements InterviewService {
         if ((prompt == null || prompt == 0) && (completion == null || completion == 0)) {
             return;
         }
-        try {
-            AiSessionMessage msg = new AiSessionMessage();
-            msg.setSessionId(sessionId);
-            msg.setRole("assistant");
-            msg.setKind("normal");
-            msg.setContent("");
-            msg.setPromptTokens(prompt);
-            msg.setCompletionTokens(completion);
-            msg.setExtra(Map.of("usage", "token"));
-            messageMapper.insert(msg);
-        } catch (Exception ex) {
-            log.warn("[Interview] 落库 token 用量失败（不影响主流程）, sessionId={}", sessionId, ex);
-        }
+        log.info("[Interview] 总结生成 token 用量, sessionId={}, promptTokens={}, completionTokens={}",
+                sessionId, prompt, completion);
     }
 
     private void updateRoundAndStep(Long sessionId, int round, String step) {

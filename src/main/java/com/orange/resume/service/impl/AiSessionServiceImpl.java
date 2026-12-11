@@ -181,7 +181,7 @@ public class AiSessionServiceImpl implements AiSessionService {
                 String.valueOf(message.getId()), String.valueOf(message.getSessionId()),
                 message.getRole(), message.getKind(), message.getContent(),
                 message.getPromptTokens(), message.getCompletionTokens(),
-                message.getExtra(), message.getToolCalls(), message.getStreamStatus(),
+                message.getToolCalls(), message.getStreamStatus(),
                 message.getErrorMessage(), TimeUtil.toInstant(message.getCreatedAt()));
     }
 }

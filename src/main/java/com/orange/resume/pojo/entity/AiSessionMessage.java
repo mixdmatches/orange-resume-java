@@ -9,7 +9,6 @@ import com.baomidou.mybatisplus.extension.handlers.JacksonTypeHandler;
 import lombok.Data;
 
 import java.time.LocalDateTime;
-import java.util.Map;
 
 /**
  * AI 会话消息实体，对应 ai_session_message 表
@@ -26,7 +25,7 @@ public class AiSessionMessage {
     /** system / user / assistant */
     private String role;
 
-    /** question / answer / evaluation / normal */
+    /** normal（普通聊天消息，面试问答已迁移至 interview_round 表） */
     private String kind;
 
     private String content;
@@ -34,9 +33,6 @@ public class AiSessionMessage {
     private Integer promptTokens;
 
     private Integer completionTokens;
-
-    @TableField(typeHandler = JacksonTypeHandler.class)
-    private Map<String, Object> extra;
 
     @TableField(typeHandler = JacksonTypeHandler.class)
     private Object toolCalls;

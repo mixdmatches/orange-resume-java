@@ -1,9 +1,9 @@
 package com.orange.resume.ai.interview.memory;
 
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
-import com.orange.resume.mapper.AiSessionMessageMapper;
+import com.orange.resume.mapper.InterviewRoundMapper;
 import com.orange.resume.mapper.InterviewSessionMapper;
-import com.orange.resume.pojo.entity.AiSessionMessage;
+import com.orange.resume.pojo.entity.InterviewRound;
 import com.orange.resume.pojo.entity.InterviewSession;
 import dev.langchain4j.data.message.AiMessage;
 import dev.langchain4j.data.message.ChatMessage;
@@ -28,10 +28,7 @@ import java.util.concurrent.ConcurrentHashMap;
 @RequiredArgsConstructor
 public class InterviewChatMemoryStore implements ChatMemoryStore {
 
-    private static final String KIND_QUESTION = "question";
-    private static final String KIND_ANSWER = "answer";
-
-    private final AiSessionMessageMapper messageMapper;
+    private final InterviewRoundMapper roundMapper;
     private final InterviewSessionMapper interviewMapper;
 
     /**
@@ -117,23 +114,21 @@ public class InterviewChatMemoryStore implements ChatMemoryStore {
         return interview == null ? null : interview.getResumeText();
     }
 
-    /** 把库中 question / answer 消息按轮次还原为交替的对话消息 */
+    /** 把轮次表中的题目 / 作答按轮次还原为交替的对话消息 */
     private List<ChatMessage> loadConversation(Long sessionId) {
-        List<AiSessionMessage> rows = messageMapper.selectList(Wrappers.<AiSessionMessage>lambdaQuery()
-                .eq(AiSessionMessage::getSessionId, sessionId)
-                .in(AiSessionMessage::getKind, List.of(KIND_QUESTION, KIND_ANSWER))
-                .orderByAsc(AiSessionMessage::getId));
+        List<InterviewRound> rounds = roundMapper.selectList(Wrappers.<InterviewRound>lambdaQuery()
+                .eq(InterviewRound::getSessionId, sessionId)
+                .orderByAsc(InterviewRound::getRoundIndex));
 
-        List<ChatMessage> messages = new ArrayList<>(rows.size());
-        for (AiSessionMessage row : rows) {
-            String content = row.getContent();
-            if (content == null || content.isBlank()) {
-                continue;
+        List<ChatMessage> messages = new ArrayList<>(rounds.size() * 2);
+        for (InterviewRound round : rounds) {
+            String question = round.getQuestion();
+            if (question != null && !question.isBlank()) {
+                messages.add(AiMessage.from(question));
             }
-            if (KIND_QUESTION.equals(row.getKind())) {
-                messages.add(AiMessage.from(content));
-            } else {
-                messages.add(UserMessage.from(content));
+            String answer = round.getAnswer();
+            if (answer != null && !answer.isBlank()) {
+                messages.add(UserMessage.from(answer));
             }
         }
         return messages;
