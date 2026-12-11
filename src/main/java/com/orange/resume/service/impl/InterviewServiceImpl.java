@@ -126,7 +126,6 @@ public class InterviewServiceImpl implements InterviewService {
 
         List<Map<String, Object>> questions = new ArrayList<>();
         List<Map<String, Object>> answers = new ArrayList<>();
-        List<Map<String, Object>> evaluations = new ArrayList<>();
         long promptTokens = 0;
         long completionTokens = 0;
 
@@ -141,15 +140,6 @@ public class InterviewServiceImpl implements InterviewService {
             } else if ("answer".equals(message.getKind())) {
                 answers.add(Map.of("roundIndex", roundIndex, "content",
                         message.getContent() == null ? "" : message.getContent()));
-            } else if ("evaluation".equals(message.getKind())) {
-                Map<String, Object> evaluation = new LinkedHashMap<>();
-                evaluation.put("roundIndex", roundIndex);
-                evaluation.put("score", extra.get("score") instanceof Number s ? s : 0);
-                evaluation.put("feedback", message.getContent() == null ? "" : message.getContent());
-                evaluation.put("strengths", stringList(extra.get("strengths")));
-                evaluation.put("weaknesses", stringList(extra.get("weaknesses")));
-                evaluation.put("suggestions", stringList(extra.get("suggestions")));
-                evaluations.add(evaluation);
             }
         }
 
@@ -166,10 +156,11 @@ public class InterviewServiceImpl implements InterviewService {
         result.put("totalScore", interview == null ? null : interview.getTotalScore());
         result.put("summary", interview == null ? null : interview.getSummary());
         result.put("scoreDetail", interview == null ? null : interview.getScoreDetail());
+        result.put("plan", interview == null ? null : interview.getPlan());
+        result.put("coveredDimensions", interview == null ? List.of() : nvlList(interview.getCoveredDimensions()));
         result.put("durationSec", interview == null ? null : interview.getDurationSec());
         result.put("questions", questions);
         result.put("answers", answers);
-        result.put("evaluations", evaluations);
         result.put("tokenUsage", Map.of(
                 "promptTokens", promptTokens,
                 "completionTokens", completionTokens,
@@ -198,12 +189,27 @@ public class InterviewServiceImpl implements InterviewService {
         }
         InterviewSession upd = new InterviewSession();
         upd.setSessionId(id);
-        upd.setStartedAt(LocalDateTime.now());
+        upd.setStartedAt(TimeUtil.nowUtc());
         interviewMapper.updateById(upd);
 
         SseEmitter emitter = sseHelper.create();
-        sseHelper.execute(() -> askQuestion(emitter, ctx));
+        sseHelper.execute(() -> startAndAsk(emitter, ctx));
         return emitter;
+    }
+
+    /** 开始面试：先发送 plan_start，生成考察计划落库，再流式出第一题 */
+    private void startAndAsk(SseEmitter emitter, InterviewCtx ctx) {
+        sseHelper.send(emitter, Map.of("event", "plan_start"));
+        try {
+            InterviewLlmService.PlanResult plan = llmService.generatePlan(ctx.interview());
+            savePlan(ctx.session().getId(), plan.planMap());
+            sseHelper.send(emitter, Map.of("event", "plan", "plan", plan.planMap()));
+        } catch (Exception ex) {
+            // 计划生成失败不阻断面试：降级为无计划出题，仅提示
+            log.warn("[Interview] 考察计划生成失败，降级为无计划出题", ex);
+            sseHelper.send(emitter, Map.of("event", "plan", "plan", Map.of("dimensions", List.of())));
+        }
+        askQuestion(emitter, ctx);
     }
 
     @Override
@@ -266,6 +272,7 @@ public class InterviewServiceImpl implements InterviewService {
     private void askQuestion(SseEmitter emitter, InterviewCtx ctx) {
         InterviewSession session = ctx.interview();
         int roundIndex = (session.getCurrentRound() == null ? 0 : session.getCurrentRound()) + 1;
+        String planHint = buildPlanHint(ctx.session().getId());
 
         sseHelper.send(emitter, Map.of("event", "question_start", "round", roundIndex,
                 "totalRounds", session.getQuestionCount()));
@@ -273,7 +280,7 @@ public class InterviewServiceImpl implements InterviewService {
         AtomicBoolean failed = new AtomicBoolean(false);
         AtomicReference<TokenUsage> usageRef = new AtomicReference<>();
         try {
-            for (String chunk : llmService.streamQuestion(session, roundIndex, usageRef).toIterable()) {
+            for (String chunk : llmService.streamQuestion(session, roundIndex, planHint, usageRef).toIterable()) {
                 full.append(chunk);
                 sseHelper.send(emitter, Map.of("event", "question", "content", chunk));
             }
@@ -284,10 +291,76 @@ public class InterviewServiceImpl implements InterviewService {
         if (!failed.get()) {
             saveQuestion(ctx.session().getId(), roundIndex, full.toString(), usageRef.get());
             updateRoundAndStep(ctx.session().getId(), roundIndex, STEP_WAITING_ANSWER);
+            markNextDimensionCovered(ctx.session().getId());
             sseHelper.send(emitter, Map.of("event", "question_done", "round", roundIndex,
                     "totalRounds", session.getQuestionCount()));
         }
         sseHelper.complete(emitter);
+    }
+
+    /** 把考察计划中的下一个未覆盖维度标记为已覆盖（出题提示词已要求模型按顺序选维度） */
+    private void markNextDimensionCovered(Long sessionId) {
+        InterviewSession current = interviewMapper.selectById(sessionId);
+        if (current == null) {
+            return;
+        }
+        List<String> dimensions = planDimensionNames(current.getPlan());
+        List<String> covered = current.getCoveredDimensions() == null
+                ? new ArrayList<>() : new ArrayList<>(current.getCoveredDimensions());
+        for (String dim : dimensions) {
+            if (!covered.contains(dim)) {
+                covered.add(dim);
+                break;
+            }
+        }
+        InterviewSession upd = new InterviewSession();
+        upd.setSessionId(sessionId);
+        upd.setCoveredDimensions(covered);
+        interviewMapper.updateById(upd);
+    }
+
+    /** 从计划 Map 提取维度名称列表 */
+    @SuppressWarnings("unchecked")
+    private List<String> planDimensionNames(Map<String, Object> plan) {
+        if (plan == null || !(plan.get("dimensions") instanceof List<?> dims)) {
+            return List.of();
+        }
+        List<String> names = new ArrayList<>();
+        for (Object item : dims) {
+            if (item instanceof Map<?, ?> m && m.get("name") instanceof String name && !name.isBlank()) {
+                names.add(name);
+            }
+        }
+        return names;
+    }
+
+    /** 拼出题用的计划提示：当前计划 + 已覆盖维度 */
+    private String buildPlanHint(Long sessionId) {
+        InterviewSession current = interviewMapper.selectById(sessionId);
+        if (current == null || current.getPlan() == null) {
+            return "（无考察计划）";
+        }
+        List<String> dimensions = planDimensionNames(current.getPlan());
+        List<String> covered = current.getCoveredDimensions() == null
+                ? List.of() : current.getCoveredDimensions();
+        if (dimensions.isEmpty()) {
+            return "（无考察计划）";
+        }
+        StringBuilder sb = new StringBuilder();
+        sb.append("考察维度（按顺序）：");
+        sb.append(String.join("、", dimensions));
+        sb.append("\n已覆盖维度：");
+        sb.append(covered.isEmpty() ? "无" : String.join("、", covered));
+        sb.append("\n本轮请从尚未覆盖的维度中选择出题。");
+        return sb.toString();
+    }
+
+    /** 落库考察计划 */
+    private void savePlan(Long sessionId, Map<String, Object> planMap) {
+        InterviewSession upd = new InterviewSession();
+        upd.setSessionId(sessionId);
+        upd.setPlan(planMap);
+        interviewMapper.updateById(upd);
     }
 
     /** 落库题目，附带出题调用的 token 用量 */
@@ -320,7 +393,6 @@ public class InterviewServiceImpl implements InterviewService {
         sseHelper.send(emitter, Map.of("event", "summary_start"));
         sseHelper.send(emitter, Map.of("event", "summary", "content", result.summaryText()));
         saveSummary(ctx.session().getId(), result);
-        saveEvaluations(ctx.session().getId(), result.evaluations());
         sseHelper.send(emitter, Map.of("event", "done",
                 "totalScore", result.scoreDetail().overallScore(),
                 "summary", result.summaryText(),
@@ -401,23 +473,6 @@ public class InterviewServiceImpl implements InterviewService {
         messageMapper.insert(msg);
     }
 
-    /** 批量落库逐题评价（一次总结调用产出的全部评价） */
-    private void saveEvaluations(Long sessionId, List<InterviewLlmService.QuestionEvaluation> evaluations) {
-        for (InterviewLlmService.QuestionEvaluation eval : evaluations) {
-            saveEvaluation(sessionId, eval.round(), eval);
-        }
-    }
-
-    private void saveEvaluation(Long sessionId, int round, InterviewLlmService.QuestionEvaluation eval) {
-        Map<String, Object> extra = new LinkedHashMap<>();
-        extra.put("roundIndex", round);
-        extra.put("score", eval.score());
-        extra.put("strengths", eval.strengths());
-        extra.put("weaknesses", eval.weaknesses());
-        extra.put("suggestions", eval.suggestions());
-        saveMessage(sessionId, "assistant", "evaluation", eval.feedback(), extra);
-    }
-
     private void saveSummary(Long sessionId, InterviewLlmService.SummaryResult result) {
         InterviewSession upd = new InterviewSession();
         upd.setSessionId(sessionId);
@@ -464,7 +519,7 @@ public class InterviewServiceImpl implements InterviewService {
         }
         InterviewSession upd = new InterviewSession();
         upd.setSessionId(sessionId);
-        upd.setStartedAt(LocalDateTime.now());
+        upd.setStartedAt(TimeUtil.nowUtc());
         interviewMapper.updateById(upd);
     }
 
@@ -500,7 +555,7 @@ public class InterviewServiceImpl implements InterviewService {
         if (startedAt == null) {
             return null;
         }
-        long seconds = Duration.between(startedAt, LocalDateTime.now()).getSeconds();
+        long seconds = Duration.between(startedAt, TimeUtil.nowUtc()).getSeconds();
         return (int) Math.max(0L, seconds);
     }
 
@@ -543,12 +598,8 @@ public class InterviewServiceImpl implements InterviewService {
         return value == null ? fallback : value;
     }
 
-    @SuppressWarnings("unchecked")
-    private List<String> stringList(Object value) {
-        if (value instanceof List<?> list) {
-            return list.stream().map(String::valueOf).toList();
-        }
-        return List.of();
+    private List<String> nvlList(List<String> value) {
+        return value == null ? List.of() : value;
     }
 
     private String safeMessage(Throwable ex) {

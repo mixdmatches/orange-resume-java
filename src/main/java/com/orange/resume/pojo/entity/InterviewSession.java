@@ -10,6 +10,7 @@ import lombok.Data;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -51,6 +52,14 @@ public class InterviewSession {
 
     @TableField(typeHandler = JacksonTypeHandler.class)
     private Map<String, Object> scoreDetail;
+
+    /** 考察计划（大纲）：维度 + 知识点 + 目标难度，面试开始时生成 */
+    @TableField(typeHandler = JacksonTypeHandler.class)
+    private Map<String, Object> plan;
+
+    /** 已覆盖的维度列表，逐轮写回，用于保证覆盖度可评估、可复现 */
+    @TableField(typeHandler = JacksonTypeHandler.class)
+    private List<String> coveredDimensions;
 
     private Integer durationSec;
 

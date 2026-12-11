@@ -20,13 +20,21 @@ public class InterviewAiServiceConfig {
      */
     private static final int MEMORY_MAX_MESSAGES = 100;
 
-    /** 结构化服务：单题评价与总结，不挂记忆 */
+    /** 结构化服务：生成综合评价报告，不挂记忆 */
     @Bean
     public InterviewAiService interviewAiService(ChatModel chatModel,
                                                  StreamingChatModel streamingChatModel) {
         return AiServices.builder(InterviewAiService.class)
                 .chatModel(chatModel)
                 .streamingChatModel(streamingChatModel)
+                .build();
+    }
+
+    /** 计划生成服务：面试开始时生成考察大纲，单次调用，不挂记忆 */
+    @Bean
+    public InterviewPlanAiService interviewPlanAiService(ChatModel chatModel) {
+        return AiServices.builder(InterviewPlanAiService.class)
+                .chatModel(chatModel)
                 .build();
     }
 

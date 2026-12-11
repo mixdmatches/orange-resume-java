@@ -7,7 +7,7 @@ import dev.langchain4j.service.UserMessage;
 import dev.langchain4j.service.V;
 
 /**
- * 模拟面试的结构化 AI 服务：综合总结与逐题评价。
+ * 模拟面试的结构化 AI 服务：生成候选人视角的综合评价报告。
  *
  * <p>采用单次调用，不挂对话记忆。出题走 {@link InterviewQuestionAiService}，
  * 两者拆分是为了避免记忆被无关调用污染。
@@ -18,9 +18,7 @@ import dev.langchain4j.service.V;
 public interface InterviewAiService {
 
     /**
-     * 生成面试最终结果（综合总结 + 逐题评价，结构化输出）。
-     *
-     * <p>一次调用产出全部评价，保证综合分与逐题分由同一次判断给出、彼此自洽。
+     * 生成面试最终评价报告（综合得分 + 维度评分 + 成长反馈，结构化输出）。
      *
      * @return 包装了 {@link InterviewFinalResult} 与 token 用量的响应
      */
