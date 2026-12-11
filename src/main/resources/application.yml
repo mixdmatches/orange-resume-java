@@ -55,6 +55,11 @@ langchain4j:
       model-name: ${OPENAI_MODEL:deepseek-v4.1-flash}
       log-requests: true
       log-responses: true
+      # 结构化输出走严格 json_schema：deepseek 推理模型若不强制约束，会返回 Markdown 而非纯 JSON，
+      # 导致 InterviewFinalResult/InterviewPlan 解析失败、面试评分静默丢失。
+      # 该 chat-model 仅被面试的结构化服务（总评/计划）使用，对话模块走 streaming-chat-model，不受影响。
+      response-format: json_schema
+      strict-json-schema: true
     streaming-chat-model:
       base-url: ${OPENAI_API_BASE:https://api.openai.com/v1}
       api-key: ${OPENAI_API_KEY:}

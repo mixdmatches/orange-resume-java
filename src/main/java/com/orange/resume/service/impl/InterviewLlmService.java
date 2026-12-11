@@ -9,7 +9,7 @@ import com.orange.resume.ai.interview.memory.InterviewChatMemoryStore;
 import com.orange.resume.ai.interview.model.InterviewFinalResult;
 import com.orange.resume.ai.interview.model.InterviewPlan;
 import com.orange.resume.pojo.entity.InterviewSession;
-import dev.langchain4j.model.output.Response;
+import dev.langchain4j.service.Result;
 import dev.langchain4j.model.output.TokenUsage;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -62,7 +62,7 @@ public class InterviewLlmService {
     public PlanResult generatePlan(InterviewSession session) {
         String jobHint = jobHint(session.getJobTitle());
         String jdHint = jdHint(session, "制定考察计划时需参考岗位要求");
-        Response<InterviewPlan> resp = planAiService.generatePlan(
+        Result<InterviewPlan> resp = planAiService.generatePlan(
                 jobHint, jdHint, session.getQuestionCount(),
                 nvl(session.getDifficulty()), nvl(session.getResumeText()));
 
@@ -137,7 +137,7 @@ public class InterviewLlmService {
                 .map(q -> "--- 第 " + q.round() + " 题 ---\n问题：" + q.question() + "\n候选人回答：" + q.answer())
                 .collect(Collectors.joining("\n\n"));
 
-        Response<InterviewFinalResult> resp =
+        Result<InterviewFinalResult> resp =
                 aiService.generateFinal(jobHint, jdHint, nvl(session.getDifficulty()), allQaText);
 
         InterviewFinalResult raw = resp.content();

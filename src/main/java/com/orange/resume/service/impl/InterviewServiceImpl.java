@@ -385,7 +385,11 @@ public class InterviewServiceImpl implements InterviewService {
         try {
             result = llmService.generateFinal(ctx.interview(), qaList);
         } catch (Exception ex) {
-            sseHelper.send(emitter, Map.of("event", "error", "message", safeMessage(ex)));
+            // 评分生成失败不静默：把失败原因落库到 summary，前端历史详情能看到明确提示，避免"已结束但无评价"的困惑
+            log.error("[Interview] 生成综合评价失败, sessionId={}", ctx.session().getId(), ex);
+            String errMsg = safeMessage(ex);
+            saveSummaryFailure(ctx.session().getId(), errMsg);
+            sseHelper.send(emitter, Map.of("event", "error", "message", errMsg));
             markFinished(ctx);
             sseHelper.complete(emitter);
             return;
@@ -480,11 +484,26 @@ public class InterviewServiceImpl implements InterviewService {
         upd.setSummary(result.summaryText());
         upd.setScoreDetail(llmService.scoreDetailToMap(result.scoreDetail()));
         interviewMapper.updateById(upd);
-        saveTokenUsage(sessionId, "summary", result.tokenUsage());
+        saveTokenUsage(sessionId, result.tokenUsage());
     }
 
-    /** 将 token 用量写入一条诊断消息，便于成本观测 */
-    private void saveTokenUsage(Long sessionId, String kind, dev.langchain4j.model.output.TokenUsage usage) {
+    /** 评分生成失败时，把失败原因落库到 summary，历史详情可见，避免"已结束但无评价"静默 */
+    private void saveSummaryFailure(Long sessionId, String errMsg) {
+        InterviewSession upd = new InterviewSession();
+        upd.setSessionId(sessionId);
+        upd.setSummary("评价生成失败：" + errMsg);
+        interviewMapper.updateById(upd);
+    }
+
+    /**
+     * 将 token 用量写入一条诊断消息，便于成本观测。
+     *
+     * <p>这是旁路观测，失败绝不能影响主流程（否则会中断 summarize 的状态机推进）：
+     * 内部 catch 所有异常仅记日志。kind 固定用 "normal"（ai_session_message.kind 是 ENUM，
+     * 取值仅 question/answer/evaluation/normal，"summary" 越界会触发 Data truncated），
+     * 与普通消息的区分靠 extra 里的 usage 标记。
+     */
+    private void saveTokenUsage(Long sessionId, dev.langchain4j.model.output.TokenUsage usage) {
         if (usage == null) {
             return;
         }
@@ -493,15 +512,19 @@ public class InterviewServiceImpl implements InterviewService {
         if ((prompt == null || prompt == 0) && (completion == null || completion == 0)) {
             return;
         }
-        AiSessionMessage msg = new AiSessionMessage();
-        msg.setSessionId(sessionId);
-        msg.setRole("assistant");
-        msg.setKind(kind);
-        msg.setContent("");
-        msg.setPromptTokens(prompt);
-        msg.setCompletionTokens(completion);
-        msg.setExtra(Map.of("usage", "token"));
-        messageMapper.insert(msg);
+        try {
+            AiSessionMessage msg = new AiSessionMessage();
+            msg.setSessionId(sessionId);
+            msg.setRole("assistant");
+            msg.setKind("normal");
+            msg.setContent("");
+            msg.setPromptTokens(prompt);
+            msg.setCompletionTokens(completion);
+            msg.setExtra(Map.of("usage", "token"));
+            messageMapper.insert(msg);
+        } catch (Exception ex) {
+            log.warn("[Interview] 落库 token 用量失败（不影响主流程）, sessionId={}", sessionId, ex);
+        }
     }
 
     private void updateRoundAndStep(Long sessionId, int round, String step) {
