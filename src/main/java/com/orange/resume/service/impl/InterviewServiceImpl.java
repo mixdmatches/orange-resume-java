@@ -16,6 +16,7 @@ import com.orange.resume.service.InterviewService;
 import com.orange.resume.security.LoginUser;
 import com.orange.resume.utils.SseHelper;
 import com.orange.resume.utils.TimeUtil;
+import dev.langchain4j.model.output.TokenUsage;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -30,6 +31,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 
 @Slf4j
 @Service
@@ -125,10 +127,14 @@ public class InterviewServiceImpl implements InterviewService {
         List<Map<String, Object>> questions = new ArrayList<>();
         List<Map<String, Object>> answers = new ArrayList<>();
         List<Map<String, Object>> evaluations = new ArrayList<>();
+        long promptTokens = 0;
+        long completionTokens = 0;
 
         for (AiSessionMessage message : messages) {
             Map<String, Object> extra = message.getExtra() == null ? Map.of() : message.getExtra();
             int roundIndex = extra.get("roundIndex") instanceof Number n ? n.intValue() : 0;
+            promptTokens += message.getPromptTokens() == null ? 0 : message.getPromptTokens();
+            completionTokens += message.getCompletionTokens() == null ? 0 : message.getCompletionTokens();
             if ("question".equals(message.getKind())) {
                 questions.add(Map.of("roundIndex", roundIndex, "question",
                         message.getContent() == null ? "" : message.getContent()));
@@ -164,6 +170,10 @@ public class InterviewServiceImpl implements InterviewService {
         result.put("questions", questions);
         result.put("answers", answers);
         result.put("evaluations", evaluations);
+        result.put("tokenUsage", Map.of(
+                "promptTokens", promptTokens,
+                "completionTokens", completionTokens,
+                "totalTokens", promptTokens + completionTokens));
         result.put("createdAt", TimeUtil.toInstant(session.getCreatedAt()));
         result.put("updatedAt", TimeUtil.toInstant(session.getUpdatedAt()));
         return result;
@@ -261,8 +271,9 @@ public class InterviewServiceImpl implements InterviewService {
                 "totalRounds", session.getQuestionCount()));
         StringBuilder full = new StringBuilder();
         AtomicBoolean failed = new AtomicBoolean(false);
+        AtomicReference<TokenUsage> usageRef = new AtomicReference<>();
         try {
-            for (String chunk : llmService.streamQuestion(session, roundIndex).toIterable()) {
+            for (String chunk : llmService.streamQuestion(session, roundIndex, usageRef).toIterable()) {
                 full.append(chunk);
                 sseHelper.send(emitter, Map.of("event", "question", "content", chunk));
             }
@@ -271,8 +282,7 @@ public class InterviewServiceImpl implements InterviewService {
             sseHelper.send(emitter, Map.of("event", "error", "message", safeMessage(ex)));
         }
         if (!failed.get()) {
-            saveMessage(ctx.session().getId(), "assistant", "question", full.toString(),
-                    Map.<String, Object>of("roundIndex", roundIndex));
+            saveQuestion(ctx.session().getId(), roundIndex, full.toString(), usageRef.get());
             updateRoundAndStep(ctx.session().getId(), roundIndex, STEP_WAITING_ANSWER);
             sseHelper.send(emitter, Map.of("event", "question_done", "round", roundIndex,
                     "totalRounds", session.getQuestionCount()));
@@ -280,12 +290,27 @@ public class InterviewServiceImpl implements InterviewService {
         sseHelper.complete(emitter);
     }
 
-    /** 生成总结评分：推 summary_start → summary → done → 落库 → finished → 后台逐题评价 */
+    /** 落库题目，附带出题调用的 token 用量 */
+    private void saveQuestion(Long sessionId, int round, String content, TokenUsage usage) {
+        AiSessionMessage msg = new AiSessionMessage();
+        msg.setSessionId(sessionId);
+        msg.setRole("assistant");
+        msg.setKind("question");
+        msg.setContent(content);
+        msg.setExtra(Map.<String, Object>of("roundIndex", round));
+        if (usage != null) {
+            msg.setPromptTokens(usage.inputTokenCount());
+            msg.setCompletionTokens(usage.outputTokenCount());
+        }
+        messageMapper.insert(msg);
+    }
+
+    /** 生成总结评分：推 summary_start → summary → done → 落库（总结 + 逐题评价）→ finished */
     private void summarize(SseEmitter emitter, InterviewCtx ctx) {
         List<InterviewLlmService.HistoryItem> qaList = getHistory(ctx.session().getId());
         InterviewLlmService.SummaryResult result;
         try {
-            result = llmService.generateSummary(ctx.interview(), qaList);
+            result = llmService.generateFinal(ctx.interview(), qaList);
         } catch (Exception ex) {
             sseHelper.send(emitter, Map.of("event", "error", "message", safeMessage(ex)));
             markFinished(ctx);
@@ -295,30 +320,13 @@ public class InterviewServiceImpl implements InterviewService {
         sseHelper.send(emitter, Map.of("event", "summary_start"));
         sseHelper.send(emitter, Map.of("event", "summary", "content", result.summaryText()));
         saveSummary(ctx.session().getId(), result);
+        saveEvaluations(ctx.session().getId(), result.evaluations());
         sseHelper.send(emitter, Map.of("event", "done",
                 "totalScore", result.scoreDetail().overallScore(),
                 "summary", result.summaryText(),
                 "scoreDetail", result.scoreDetail()));
         markFinished(ctx);
         sseHelper.complete(emitter);
-        runSilentEvaluate(ctx);
-    }
-
-    /** 后台串行逐题评价，单题失败不影响整体（对齐原 TS runSilentEvaluate） */
-    private void runSilentEvaluate(InterviewCtx ctx) {
-        sseHelper.execute(() -> {
-            List<InterviewLlmService.HistoryItem> qaList = getHistory(ctx.session().getId());
-            for (InterviewLlmService.HistoryItem qa : qaList) {
-                if (qa.answer() == null || qa.answer().isBlank()) continue;
-                try {
-                    InterviewLlmService.QuestionEvaluation eval = llmService.evaluateAnswer(
-                            ctx.interview(), qa, ctx.interview().getQuestionCount());
-                    saveEvaluation(ctx.session().getId(), qa.round(), eval);
-                } catch (Exception ex) {
-                    log.warn("[Interview] 后台评价第 {} 题失败", qa.round(), ex);
-                }
-            }
-        });
     }
 
     // ===================== 流程辅助 =====================
@@ -393,6 +401,13 @@ public class InterviewServiceImpl implements InterviewService {
         messageMapper.insert(msg);
     }
 
+    /** 批量落库逐题评价（一次总结调用产出的全部评价） */
+    private void saveEvaluations(Long sessionId, List<InterviewLlmService.QuestionEvaluation> evaluations) {
+        for (InterviewLlmService.QuestionEvaluation eval : evaluations) {
+            saveEvaluation(sessionId, eval.round(), eval);
+        }
+    }
+
     private void saveEvaluation(Long sessionId, int round, InterviewLlmService.QuestionEvaluation eval) {
         Map<String, Object> extra = new LinkedHashMap<>();
         extra.put("roundIndex", round);
@@ -410,6 +425,28 @@ public class InterviewServiceImpl implements InterviewService {
         upd.setSummary(result.summaryText());
         upd.setScoreDetail(llmService.scoreDetailToMap(result.scoreDetail()));
         interviewMapper.updateById(upd);
+        saveTokenUsage(sessionId, "summary", result.tokenUsage());
+    }
+
+    /** 将 token 用量写入一条诊断消息，便于成本观测 */
+    private void saveTokenUsage(Long sessionId, String kind, dev.langchain4j.model.output.TokenUsage usage) {
+        if (usage == null) {
+            return;
+        }
+        Integer prompt = usage.inputTokenCount();
+        Integer completion = usage.outputTokenCount();
+        if ((prompt == null || prompt == 0) && (completion == null || completion == 0)) {
+            return;
+        }
+        AiSessionMessage msg = new AiSessionMessage();
+        msg.setSessionId(sessionId);
+        msg.setRole("assistant");
+        msg.setKind(kind);
+        msg.setContent("");
+        msg.setPromptTokens(prompt);
+        msg.setCompletionTokens(completion);
+        msg.setExtra(Map.of("usage", "token"));
+        messageMapper.insert(msg);
     }
 
     private void updateRoundAndStep(Long sessionId, int round, String step) {

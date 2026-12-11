@@ -5,9 +5,10 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.orange.resume.ai.interview.InterviewAiService;
 import com.orange.resume.ai.interview.InterviewQuestionAiService;
 import com.orange.resume.ai.interview.memory.InterviewChatMemoryStore;
-import com.orange.resume.ai.interview.model.AnswerEvaluation;
-import com.orange.resume.ai.interview.model.InterviewSummaryResult;
+import com.orange.resume.ai.interview.model.InterviewFinalResult;
 import com.orange.resume.pojo.entity.InterviewSession;
+import dev.langchain4j.model.output.Response;
+import dev.langchain4j.model.output.TokenUsage;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -16,6 +17,7 @@ import reactor.core.publisher.Flux;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Collectors;
 
 @Slf4j
@@ -33,7 +35,7 @@ public class InterviewLlmService {
     }
 
     /** 单题评价结果 */
-    public record QuestionEvaluation(int score, List<String> strengths, List<String> weaknesses,
+    public record QuestionEvaluation(int round, int score, List<String> strengths, List<String> weaknesses,
                                      String feedback, List<String> suggestions) {
     }
 
@@ -47,8 +49,9 @@ public class InterviewLlmService {
                               List<String> suggestions, String finalVerdict) {
     }
 
-    /** 总结结果 */
-    public record SummaryResult(ScoreDetail scoreDetail, String summaryText) {
+    /** 总结结果（含逐题评价与本次调用 token 用量） */
+    public record SummaryResult(ScoreDetail scoreDetail, String summaryText,
+                                List<QuestionEvaluation> evaluations, TokenUsage tokenUsage) {
     }
 
     /**
@@ -56,8 +59,12 @@ public class InterviewLlmService {
      *
      * <p>简历与历史问答均由 InterviewChatMemoryStore 还原为多轮对话消息，
      * 此处只需给出本轮的触发指令，不再重复携带简历与历史文本。
+     *
+     * <p>调用方传入 {@code usageRef} 用于接收本次出题的 token 用量：流结束后
+     * （{@code toIterable()} 遍历完成）即可从其中读取，落库用于成本观测。
      */
-    public Flux<String> streamQuestion(InterviewSession session, int roundIndex) {
+    public Flux<String> streamQuestion(InterviewSession session, int roundIndex,
+                                       AtomicReference<TokenUsage> usageRef) {
         String memoryId = String.valueOf(session.getSessionId());
         String jobHint = jobHint(session.getJobTitle());
         String jdHint = jdHint(session, "出题时需紧扣岗位要求考察候选人匹配度");
@@ -66,38 +73,63 @@ public class InterviewLlmService {
 
         // 每轮出题前清空系统提示词缓存，避免上一轮的系统消息残留叠加
         memoryStore.reset(memoryId);
-        return questionAiService.askQuestion(memoryId, jobHint, jdHint, session.getQuestionCount(),
-                difficulty, difficultyHint, roundIndex,
-                roundIndex <= 1 ? "现在开始面试，请提出第 1 个问题。" : "请提出第 " + roundIndex + " 个问题。");
+        String roundInput = roundIndex <= 1 ? "现在开始面试，请提出第 1 个问题。" : "请提出第 " + roundIndex + " 个问题。";
+        dev.langchain4j.service.TokenStream stream = questionAiService.askQuestion(
+                memoryId, jobHint, jdHint, session.getQuestionCount(),
+                difficulty, difficultyHint, roundIndex, roundInput);
+        return Flux.create(sink -> stream
+                .onPartialResponse(sink::next)
+                .onCompleteResponse(response -> {
+                    if (usageRef != null) {
+                        usageRef.set(response.tokenUsage());
+                    }
+                    sink.complete();
+                })
+                .onError(sink::error)
+                .start());
     }
 
-    /** 单题评价（非流式），失败返回兜底值不阻塞流程 */
-    public QuestionEvaluation evaluateAnswer(InterviewSession session, HistoryItem qa, int totalRounds) {
-        String jdHint = jdHint(session, "评价时需参考候选人回答与岗位要求的匹配度");
-        try {
-            AnswerEvaluation raw = aiService.evaluateAnswer(
-                    qa.round(), totalRounds, jdHint, nvl(qa.question()), nvl(qa.answer()));
-            return normalizeEvaluation(raw);
-        } catch (Exception ex) {
-            log.warn("[Interview] 评价第 {} 题失败，使用兜底值", qa.round(), ex);
-            return fallbackEvaluation();
-        }
-    }
-
-    /** 综合总结评分（非流式），失败抛异常交由上层推 error 事件 */
-    public SummaryResult generateSummary(InterviewSession session, List<HistoryItem> qaList) {
+    /**
+     * 生成面试最终结果（综合总结 + 逐题评价，一次调用），非流式。
+     *
+     * <p>失败抛异常交由上层推 error 事件；token 用量随结果返回供上层落库观测。
+     */
+    public SummaryResult generateFinal(InterviewSession session, List<HistoryItem> qaList) {
         String jobHint = jobHint(session.getJobTitle());
-        String jdHint = jdHint(session, "总结时需参考候选人整体表现与岗位要求的匹配度");
+        String jdHint = jdHint(session, "总结与评价时需参考候选人整体表现与岗位要求的匹配度");
         String allQaText = qaList.stream()
                 .map(q -> "--- 第 " + q.round() + " 题 ---\n问题：" + q.question() + "\n候选人回答：" + q.answer())
                 .collect(Collectors.joining("\n\n"));
 
-        InterviewSummaryResult raw =
-                aiService.generateSummary(jobHint, jdHint, nvl(session.getDifficulty()), allQaText);
+        Response<InterviewFinalResult> resp =
+                aiService.generateFinal(jobHint, jdHint, nvl(session.getDifficulty()), allQaText);
 
+        InterviewFinalResult raw = resp.content();
         ScoreDetail detail = normalizeScoreDetail(raw);
         String summaryText = summaryTextOrFallback(raw == null ? null : raw.summaryText(), detail);
-        return new SummaryResult(detail, summaryText);
+        List<QuestionEvaluation> evaluations = normalizeEvaluations(raw);
+        return new SummaryResult(detail, summaryText, evaluations, resp.tokenUsage());
+    }
+
+    /** 把一次调用产出的逐题评价归一化为业务评价列表（对齐轮次，缺省补齐兜底） */
+    private List<QuestionEvaluation> normalizeEvaluations(InterviewFinalResult raw) {
+        if (raw == null || raw.evaluations() == null) {
+            return List.of();
+        }
+        List<QuestionEvaluation> result = new ArrayList<>();
+        for (InterviewFinalResult.QuestionEvaluation e : raw.evaluations()) {
+            if (e == null) {
+                continue;
+            }
+            result.add(new QuestionEvaluation(
+                    e.roundIndex() == null ? 0 : e.roundIndex(),
+                    clamp(e.score(), 50),
+                    nvlList(e.strengths(), 3, List.of("回答态度认真")),
+                    nvlList(e.weaknesses(), 3, List.of("回答可进一步深化")),
+                    nvlText(e.feedback(), "该问题的回答基本符合预期，建议在细节上进一步完善。"),
+                    nvlList(e.suggestions(), 3, List.of("建议多结合具体项目经验展开回答"))));
+        }
+        return result;
     }
 
     /** 把评分详情转为可落库的 Map（score_detail 列是 JSON） */
@@ -108,25 +140,7 @@ public class InterviewLlmService {
 
     // ===================== 结构化结果归一化 =====================
 
-    private QuestionEvaluation normalizeEvaluation(AnswerEvaluation raw) {
-        if (raw == null) {
-            return fallbackEvaluation();
-        }
-        return new QuestionEvaluation(
-                clamp(raw.score(), 50),
-                nvlList(raw.strengths(), 3, List.of("回答态度认真")),
-                nvlList(raw.weaknesses(), 3, List.of("回答可进一步深化")),
-                nvlText(raw.feedback(), "该问题的回答基本符合预期，建议在细节上进一步完善。"),
-                nvlList(raw.suggestions(), 3, List.of("建议多结合具体项目经验展开回答")));
-    }
-
-    private QuestionEvaluation fallbackEvaluation() {
-        return new QuestionEvaluation(50,
-                List.of("回答态度认真"), List.of("评价生成失败，请重试"),
-                "评价生成失败，请稍后重试。", List.of("建议稍后重新参加该题评价"));
-    }
-
-    private ScoreDetail normalizeScoreDetail(InterviewSummaryResult raw) {
+    private ScoreDetail normalizeScoreDetail(InterviewFinalResult raw) {
         if (raw == null) {
             return defaultScoreDetail();
         }

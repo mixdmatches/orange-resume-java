@@ -14,6 +14,7 @@ import com.orange.resume.service.AiSessionService;
 import com.orange.resume.service.ChatStreamService;
 import com.orange.resume.utils.SseHelper;
 import com.orange.resume.utils.TimeUtil;
+import dev.langchain4j.model.output.TokenUsage;
 import dev.langchain4j.service.tool.ToolExecution;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -80,7 +81,7 @@ public class ChatStreamServiceImpl implements ChatStreamService {
                             Map.of("type", "reasoning", "content", thinking.text())))
                     .onPartialResponse(stream::appendToken)
                     .onToolExecuted(stream::recordToolCall)
-                    .onCompleteResponse(response -> stream.settleSuccess())
+                    .onCompleteResponse(stream::settleSuccess)
                     .onError(stream::settleFailure)
                     .start();
         } catch (Exception ex) {
@@ -98,6 +99,7 @@ public class ChatStreamServiceImpl implements ChatStreamService {
         private final StringBuilder content = new StringBuilder();
         private final List<ToolCallRecord> toolCalls = new ArrayList<>();
         private final AtomicBoolean settled = new AtomicBoolean(false);
+        private TokenUsage tokenUsage;
 
         private StreamSession(SseEmitter emitter, Long sessionId, Long userMsgId, Long assistantMsgId) {
             this.emitter = emitter;
@@ -128,11 +130,12 @@ public class ChatStreamServiceImpl implements ChatStreamService {
             toolCalls.add(new ToolCallRecord(name, args, stored, STATUS_DONE));
         }
 
-        /** 正常结束：落库为 done，推送 done 帧并关闭连接 */
-        private void settleSuccess() {
+        /** 正常结束：记录 token 用量、落库为 done，推送 done 帧并关闭连接 */
+        private void settleSuccess(dev.langchain4j.model.chat.response.ChatResponse response) {
             if (!settled.compareAndSet(false, true)) {
                 return;
             }
+            tokenUsage = response.tokenUsage();
             persist(STATUS_DONE, null);
             sseHelper.send(emitter, Map.of("type", "done", "messageId", String.valueOf(assistantMsgId)));
             sseHelper.complete(emitter);
@@ -162,6 +165,10 @@ public class ChatStreamServiceImpl implements ChatStreamService {
             msg.setContent(content.toString());
             msg.setStreamStatus(status);
             msg.setErrorMessage(errorMessage);
+            if (tokenUsage != null) {
+                msg.setPromptTokens(tokenUsage.inputTokenCount());
+                msg.setCompletionTokens(tokenUsage.outputTokenCount());
+            }
             if (!toolCalls.isEmpty()) {
                 msg.setToolCalls(toolCalls);
             }
