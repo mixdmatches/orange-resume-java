@@ -22,7 +22,10 @@ import com.orange.resume.utils.TimeUtil;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
+import java.util.Collections;
 import java.util.List;
+import java.util.Map;
+import java.util.stream.Collectors;
 
 @Service
 @RequiredArgsConstructor
@@ -67,8 +70,9 @@ public class AiSessionServiceImpl implements AiSessionService {
 
         List<AiSession> rows = sessionMapper.selectList(query.last(
                 "LIMIT " + pageSize + " OFFSET " + ((page - 1) * pageSize)));
+        Map<Long, Integer> countMap = countMessagesBySessions(rows);
         List<SessionVO> list = rows.stream()
-                .map(row -> toSessionVO(row, countMessages(row.getId()), null))
+                .map(row -> toSessionVO(row, countMap.getOrDefault(row.getId(), 0), null))
                 .toList();
         return new SessionListVO(list, total, page, pageSize);
     }
@@ -82,8 +86,9 @@ public class AiSessionServiceImpl implements AiSessionService {
                 .ne(AiSession::getStatus, DELETED)
                 .eq(AiSession::getType, "chat")
                 .orderByDesc(AiSession::getUpdatedAt));
+        Map<Long, Integer> countMap = countMessagesBySessions(rows);
         return rows.stream()
-                .map(row -> toSessionVO(row, countMessages(row.getId()), null))
+                .map(row -> toSessionVO(row, countMap.getOrDefault(row.getId(), 0), null))
                 .toList();
     }
 
@@ -152,11 +157,17 @@ public class AiSessionServiceImpl implements AiSessionService {
     }
 
     /**
-     * 统计某会话的消息数
+     * 批量统计一批会话各自的消息数，返回 sessionId -> 消息数。
+     * 空列表直接返回空 Map，避免 IN () 空集合报错。
      */
-    private int countMessages(Long sessionId) {
-        return Math.toIntExact(messageMapper.selectCount(
-                Wrappers.<AiSessionMessage>lambdaQuery().eq(AiSessionMessage::getSessionId, sessionId)));
+    private Map<Long, Integer> countMessagesBySessions(List<AiSession> sessions) {
+        if (sessions.isEmpty()) {
+            return Collections.emptyMap();
+        }
+        List<Long> sessionIds = sessions.stream().map(AiSession::getId).toList();
+        return messageMapper.countBySessionIds(sessionIds).stream().collect(Collectors.toMap(
+                row -> ((Number) row.get("sessionId")).longValue(),
+                row -> ((Number) row.get("cnt")).intValue()));
     }
 
     /**

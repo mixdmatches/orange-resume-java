@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.orange.resume.mapper.AiSessionMessageMapper">
+
+    <!-- 批量统计一批会话各自的消息数（避免列表场景的 N+1 查询） -->
+    <select id="countBySessionIds" resultType="java.util.Map">
+        SELECT session_id AS sessionId, COUNT(*) AS cnt
+        FROM ai_session_message
+        WHERE session_id IN
+        <foreach collection="sessionIds" item="id" open="(" separator="," close=")">
+            #{id}
+        </foreach>
+        GROUP BY session_id
+    </select>
+
+</mapper>
