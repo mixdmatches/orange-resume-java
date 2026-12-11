@@ -25,11 +25,13 @@ public class SseHelper {
         return new SseEmitter(0L);
     }
 
-    /** 推送一帧（Spring 自动输出 data: <json>\n\n）；客户端断开时静默忽略 */
+    /**
+     * 推送一帧（Spring 自动输出 data: <json>\n\n）。
+     */
     public void send(SseEmitter emitter, Object data) {
         try {
             emitter.send(data);
-        } catch (IOException ignored) {
+        } catch (Exception ignored) {
         }
     }
 

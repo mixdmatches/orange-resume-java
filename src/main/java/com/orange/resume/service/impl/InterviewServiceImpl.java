@@ -394,14 +394,15 @@ public class InterviewServiceImpl implements InterviewService {
             sseHelper.complete(emitter);
             return;
         }
+        // 先落库评分并推进状态机（核心流程，不受 SSE 推送影响），再尽力推送 SSE 事件
+        saveSummary(ctx.session().getId(), result);
+        markFinished(ctx);
         sseHelper.send(emitter, Map.of("event", "summary_start"));
         sseHelper.send(emitter, Map.of("event", "summary", "content", result.summaryText()));
-        saveSummary(ctx.session().getId(), result);
         sseHelper.send(emitter, Map.of("event", "done",
                 "totalScore", result.scoreDetail().overallScore(),
                 "summary", result.summaryText(),
                 "scoreDetail", result.scoreDetail()));
-        markFinished(ctx);
         sseHelper.complete(emitter);
     }
 
