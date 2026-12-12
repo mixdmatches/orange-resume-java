@@ -25,8 +25,6 @@
         <jjwt.version>0.12.6</jjwt.version>
         <!-- LangChain4j 核心库统一版本（各模块同版本发布） -->
         <langchain4j.version>1.23.0-beta33</langchain4j.version>
-        <!-- LangChain4j Community 社区模块版本（如 Redis 向量存储） -->
-        <langchain4j-community.version>1.23.0-beta33</langchain4j-community.version>
     </properties>
 
     <dependencies>
@@ -79,30 +77,6 @@
             <groupId>dev.langchain4j</groupId>
             <artifactId>langchain4j-reactor</artifactId>
             <version>${langchain4j.version}</version>
-        </dependency>
-
-        <!-- Easy RAG：开箱即用的 RAG 默认组件（文档加载、切分、向量化、入库、检索），
-             免去手写 RAG 流水线 -->
-        <dependency>
-            <groupId>dev.langchain4j</groupId>
-            <artifactId>langchain4j-easy-rag</artifactId>
-            <version>${langchain4j.version}</version>
-        </dependency>
-
-        <!-- PDF 文档解析器：基于 Apache PDFBox，把 PDF 解析为 LangChain4j Document，
-             供 RAG 向量化入库使用 -->
-        <dependency>
-            <groupId>dev.langchain4j</groupId>
-            <artifactId>langchain4j-document-parser-apache-pdfbox</artifactId>
-            <version>${langchain4j.version}</version>
-        </dependency>
-
-        <!-- Redis 社区集成：提供 Redis 向量存储（EmbeddingStore），
-             用于 RAG 的向量检索与持久化（社区模块版本独立，用独立属性管理） -->
-        <dependency>
-            <groupId>dev.langchain4j</groupId>
-            <artifactId>langchain4j-community-redis-spring-boot-starter</artifactId>
-            <version>${langchain4j-community.version}</version>
         </dependency>
 
         <dependency>
