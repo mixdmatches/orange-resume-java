@@ -4,11 +4,7 @@ import dev.langchain4j.data.message.ChatMessage;
 
 import java.util.List;
 
-/**
- * 单轮对话的历史快照，绑定在线程上。
- * LangChain4j 在一次调用中会多次回读 ChatMemoryStore，
- * 通过线程本地快照把同一轮对话收敛为一次数据库查询。
- */
+/** 单轮对话的历史快照，绑定在线程上 */
 public final class ChatHistorySnapshot {
 
     private static final InheritableThreadLocal<ChatHistorySnapshot> CURRENT = new InheritableThreadLocal<>();

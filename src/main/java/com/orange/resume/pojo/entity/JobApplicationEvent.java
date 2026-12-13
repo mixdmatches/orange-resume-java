@@ -9,10 +9,7 @@ import lombok.Data;
 
 import java.time.Instant;
 
-/**
- * 投递状态变更事件，对应 job_application_event 表（列名为驼峰命名）
- * 每条记录表示「某个时间点进入了某个状态」，用于时间线与阶段停留时长统计
- */
+/** 投递状态变更事件，对应 job_application_event 表（列名为驼峰命名） */
 @Data
 @TableName("job_application_event")
 public class JobApplicationEvent {

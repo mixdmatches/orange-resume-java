@@ -50,11 +50,7 @@ public class JobApplicationServiceImpl implements JobApplicationService {
     private final ResumeMapper resumeMapper;
     private final TransactionTemplate transactionTemplate;
 
-    /**
-     * 新增投递记录（幂等）
-     * @param dto    投递信息
-     * @return 新建的投递卡片；重复提交时返回已存在的投递卡片
-     */
+    /** 新增投递记录（幂等） */
     @Override
     public JobApplicationVO create(CreateJobApplicationDTO dto) {
         try {
@@ -68,9 +64,7 @@ public class JobApplicationServiceImpl implements JobApplicationService {
         }
     }
 
-    /**
-     * 实际落库逻辑，由 create 包裹在事务中调用
-     */
+    /** 实际落库逻辑，由 create 包裹在事务中调用 */
     private JobApplicationVO doCreate(CreateJobApplicationDTO dto) {
         Integer userId = LoginUser.current().userId();
         JobApplicationStatus status = dto.status() == null || dto.status().isBlank()
@@ -107,9 +101,7 @@ public class JobApplicationServiceImpl implements JobApplicationService {
         return toVO(app, Instant.now(), DEFAULT_STALE_DAYS);
     }
 
-    /**
-     * 按去重键回查已存在的投递记录，日期按天比较以对齐唯一索引
-     */
+    /** 按去重键回查已存在的投递记录，日期按天比较以对齐唯一索引 */
     private JobApplication findExisting(CreateJobApplicationDTO dto) {
         Instant appliedAt = resolveAppliedAt(dto);
         return applicationMapper.selectOne(Wrappers.<JobApplication>lambdaQuery()
@@ -120,19 +112,12 @@ public class JobApplicationServiceImpl implements JobApplicationService {
                 .last("LIMIT 1"));
     }
 
-    /**
-     * 解析投递时间：未传则取当前时间，传了则按毫秒时间戳转换
-     */
+    /** 解析投递时间：未传则取当前时间，传了则按毫秒时间戳转换 */
     private Instant resolveAppliedAt(CreateJobApplicationDTO dto) {
         return dto.appliedAt() == null ? Instant.now() : Instant.ofEpochMilli(dto.appliedAt());
     }
 
-    /**
-     * 查询当前用户投递列表
-     *
-     * @param staleDays 无进展提醒阈值（天），非法值回落默认 14 天
-     * @return 投递卡片列表
-     */
+    /** 查询当前用户投递列表 */
     @Override
     public List<JobApplicationVO> list(int staleDays) {
         Instant now = Instant.now();
@@ -142,12 +127,7 @@ public class JobApplicationServiceImpl implements JobApplicationService {
                 .toList();
     }
 
-    /**
-     * 查询投递详情
-     * @param id        投递记录 ID
-     * @param staleDays 无进展提醒阈值（天）
-     * @return 投递卡片与时间线
-     */
+    /** 查询投递详情 */
     @Override
     public JobApplicationDetailVO detail(Long id, int staleDays) {
         JobApplication app = getWithOwnerCheck(id);
@@ -166,12 +146,7 @@ public class JobApplicationServiceImpl implements JobApplicationService {
         return new JobApplicationDetailVO(toVO(app, now, threshold), timeline);
     }
 
-    /**
-     * 更新投递基础信息
-     * @param id     投递记录 ID
-     * @param dto    待更新字段
-     * @return 更新后的投递卡片
-     */
+    /** 更新投递基础信息 */
     @Override
     @Transactional
     public JobApplicationVO update(Long id, UpdateJobApplicationDTO dto) {
@@ -216,12 +191,7 @@ public class JobApplicationServiceImpl implements JobApplicationService {
         return toVO(applicationMapper.selectById(id), Instant.now(), DEFAULT_STALE_DAYS);
     }
 
-    /**
-     * 变更投递状态
-     * @param id     投递记录 ID
-     * @param dto    目标状态与备注
-     * @return 变更后的投递卡片
-     */
+    /** 变更投递状态 */
     @Override
     @Transactional
     public JobApplicationVO changeStatus(Long id, UpdateJobApplicationStatusDTO dto) {
@@ -248,10 +218,7 @@ public class JobApplicationServiceImpl implements JobApplicationService {
         return toVO(applicationMapper.selectById(id), now, DEFAULT_STALE_DAYS);
     }
 
-    /**
-     * 删除投递记录
-     * @param id     投递记录 ID
-     */
+    /** 删除投递记录 */
     @Override
     @Transactional
     public void delete(Long id) {
@@ -261,11 +228,7 @@ public class JobApplicationServiceImpl implements JobApplicationService {
                 .eq(JobApplicationEvent::getApplicationId, id));
     }
 
-    /**
-     * 获取看板视图
-     * @param staleDays 无进展提醒阈值（天）
-     * @return 看板数据（各状态列 + 汇总计数）
-     */
+    /** 获取看板视图 */
     @Override
     public JobApplicationBoardVO board(int staleDays) {
         int threshold = normalizeStaleDays(staleDays);
@@ -293,11 +256,7 @@ public class JobApplicationServiceImpl implements JobApplicationService {
         return new JobApplicationBoardVO(columns, all.size(), activeCount, staleCount);
     }
 
-    /**
-     * 统计面板
-     * @param staleDays 无进展提醒阈值（天），当前未参与统计计算
-     * @return 统计数据（各状态数量、转化率、平均响应天数、各阶段停留时长）
-     */
+    /** 统计面板 */
     @Override
     public JobApplicationStatsVO stats(int staleDays) {
         Integer userId = LoginUser.current().userId();
@@ -380,9 +339,7 @@ public class JobApplicationServiceImpl implements JobApplicationService {
                 statusCounts, durations);
     }
 
-    /**
-     * 按用户查询投递记录，按投递时间倒序；同一时间以 ID 倒序兜底，保证排序稳定
-     */
+    /** 按用户查询投递记录，按投递时间倒序 */
     private List<JobApplication> selectByCurrentUser() {
         return applicationMapper.selectList(Wrappers.<JobApplication>lambdaQuery()
                 .eq(JobApplication::getUserId, LoginUser.current().userId())
@@ -390,9 +347,7 @@ public class JobApplicationServiceImpl implements JobApplicationService {
                 .orderByDesc(JobApplication::getId));
     }
 
-    /**
-     * 按 ID 读取并校验归属，不存在抛 40401，越权抛 40301
-     */
+    /** 按 ID 读取并校验归属，不存在抛 40401，越权抛 40301 */
     private JobApplication getWithOwnerCheck(Long id) {
         JobApplication app = applicationMapper.selectById(id);
         if (app == null) {
@@ -404,9 +359,7 @@ public class JobApplicationServiceImpl implements JobApplicationService {
         return app;
     }
 
-    /**
-     * 写入状态变更事件
-     */
+    /** 写入状态变更事件 */
     private void insertEvent(JobApplication app, String fromStatus, String toStatus,
                              String note, Instant occurredAt) {
         JobApplicationEvent event = new JobApplicationEvent();
@@ -419,9 +372,7 @@ public class JobApplicationServiceImpl implements JobApplicationService {
         eventMapper.insert(event);
     }
 
-    /**
-     * 统计每条投递在各阶段的停留天数（相邻事件时间差，末段算到当前时间）
-     */
+    /** 统计每条投递在各阶段的停留天数（相邻事件时间差，末段算到当前时间） */
     private void collectStageDurations(List<JobApplicationEvent> timeline,
                                        Map<String, List<Double>> stageDurations) {
         Instant now = Instant.now();
@@ -441,9 +392,7 @@ public class JobApplicationServiceImpl implements JobApplicationService {
         }
     }
 
-    /**
-     * 构造看板卡片，附带无进展天数与跟进建议
-     */
+    /** 构造看板卡片，附带无进展天数与跟进建议 */
     private JobApplicationVO toVO(JobApplication app, Instant now, int staleDays) {
         JobApplicationStatus status = JobApplicationStatus.fromCodeOrNull(app.getStatus());
         String statusCode = status == null ? app.getStatus() : status.getCode();
@@ -464,9 +413,7 @@ public class JobApplicationServiceImpl implements JobApplicationService {
                 app.getCreatedAt(), app.getUpdatedAt());
     }
 
-    /**
-     * 生成跟进提醒文案，终态或未超阈值返回 null
-     */
+    /** 生成跟进提醒文案，终态或未超阈值返回 null */
     private String buildReminder(JobApplicationStatus status, boolean stale, Integer daysInStatus) {
         if (status == null || status.isTerminal() || !stale) {
             return null;
@@ -477,17 +424,13 @@ public class JobApplicationServiceImpl implements JobApplicationService {
         return "停留在「" + status.getLabel() + "」已 " + daysInStatus + " 天，建议主动联系 HR 确认进度";
     }
 
-    /**
-     * 两个时间点之间的天数差，保留一位小数
-     */
+    /** 两个时间点之间的天数差，保留一位小数 */
     private double daysBetween(Instant start, Instant end) {
         long minutes = ChronoUnit.MINUTES.between(start, end);
         return round1(Math.max(minutes, 0) / 1440.0);
     }
 
-    /**
-     * trim 后为空则返回 null，用于把「空串」归一为「不更新」
-     */
+    /** trim 后为空则返回 null，用于把「空串」归一为「不更新」 */
     private String trimToNull(String value) {
         if (value == null) {
             return null;
@@ -496,16 +439,12 @@ public class JobApplicationServiceImpl implements JobApplicationService {
         return trimmed.isEmpty() ? null : trimmed;
     }
 
-    /**
-     * 归一化提醒阈值，非法值回落默认值
-     */
+    /** 归一化提醒阈值，非法值回落默认值 */
     private int normalizeStaleDays(int staleDays) {
         return staleDays <= 0 ? DEFAULT_STALE_DAYS : staleDays;
     }
 
-    /**
-     * 计算百分比转化率，分母为 0 返回 0
-     */
+    /** 计算百分比转化率，分母为 0 返回 0 */
     private double rate(int numerator, int denominator) {
         if (denominator <= 0) {
             return 0;
@@ -513,9 +452,7 @@ public class JobApplicationServiceImpl implements JobApplicationService {
         return round1(numerator * 100.0 / denominator);
     }
 
-    /**
-     * 保留一位小数
-     */
+    /** 保留一位小数 */
     private double round1(double value) {
         return Math.round(value * 10) / 10.0;
     }

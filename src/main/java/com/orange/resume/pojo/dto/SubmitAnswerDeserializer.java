@@ -7,13 +7,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 
 import java.io.IOException;
 
-/**
- * 提交回答 body 反序列化：同时接受裸字符串与 { content: "..." } 对象
- *
- * <p>原先 Controller 直接用 {@code @RequestBody String}，配合 application/json 时
- * Spring 的 StringHttpMessageConverter 会把整个请求体原文当字符串收下，
- * 导致 {@code {"content":"xxx"}} 被整体写入 content 列。
- */
+/** 提交回答 body 反序列化：同时接受裸字符串与 { content: "..." } 对象 */
 public class SubmitAnswerDeserializer extends JsonDeserializer<SubmitAnswerDTO> {
 
     @Override

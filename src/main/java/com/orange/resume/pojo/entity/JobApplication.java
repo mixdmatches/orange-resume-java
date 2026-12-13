@@ -9,9 +9,7 @@ import lombok.Data;
 
 import java.time.Instant;
 
-/**
- * 投递记录实体，对应 job_application 表（列名为驼峰命名）
- */
+/** 投递记录实体，对应 job_application 表（列名为驼峰命名） */
 @Data
 @TableName("job_application")
 public class JobApplication {

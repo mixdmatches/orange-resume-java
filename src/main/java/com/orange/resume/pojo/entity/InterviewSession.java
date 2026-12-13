@@ -13,9 +13,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 
-/**
- * 面试会话扩展实体，对应 interview_session 表（主键即 sessionId）
- */
+/** 面试会话扩展实体，对应 interview_session 表（主键即 sessionId） */
 @Data
 @TableName(value = "interview_session", autoResultMap = true)
 public class InterviewSession {
@@ -36,7 +34,9 @@ public class InterviewSession {
 
     private String jobDescription;
 
-    /** created / asking_question / waiting_answer / ... / finished（表列为驼峰 currentStep） */
+    /**
+     * created / asking_question / waiting_answer / ... / finished（表列为驼峰 currentStep）
+     */
     @TableField("currentStep")
     private String currentStep;
 

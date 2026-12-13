@@ -9,9 +9,7 @@ import com.orange.resume.pojo.vo.ResumeUpdateResultVO;
 import java.util.List;
 import java.util.Map;
 
-/**
- * 简历业务接口
- */
+/** 简历业务接口 */
 public interface ResumeService {
 
     /** 创建简历，前端可传 id，未传则后端生成，返回简历 id */

@@ -6,10 +6,7 @@ import jakarta.validation.constraints.Size;
 
 import java.util.List;
 
-/**
- * 保存个人档案入参（PUT 全量替换，幂等 upsert）
- * 数组中删掉的教育经历会被后端删除；version 用于多标签页/多设备并发修改检测
- */
+/** 保存个人档案入参（PUT 全量替换，幂等 upsert） */
 public record SavePersonalArchiveDTO(
 
         @NotNull(message = "基本信息不能为空")

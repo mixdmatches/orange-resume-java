@@ -142,9 +142,7 @@ public class AiSessionServiceImpl implements AiSessionService {
         return new MessageListVO(list, hasMore, nextCursor);
     }
 
-    /**
-     * 校验会话归属与状态，不存在/已删除抛 40401
-     */
+    /** 校验会话归属与状态，不存在/已删除抛 40401 */
     @Override
     public AiSession findOwnedSession(Long id) {
         Integer userId = LoginUser.current().userId();
@@ -155,10 +153,7 @@ public class AiSessionServiceImpl implements AiSessionService {
         return session;
     }
 
-    /**
-     * 批量统计一批会话各自的消息数，返回 sessionId -> 消息数。
-     * 空列表直接返回空 Map，避免 IN () 空集合报错。
-     */
+    /** 批量统计一批会话各自的消息数，返回 sessionId -> 消息数 */
     private Map<Long, Integer> countMessagesBySessions(List<AiSession> sessions) {
         if (sessions.isEmpty()) {
             return Collections.emptyMap();
@@ -169,9 +164,7 @@ public class AiSessionServiceImpl implements AiSessionService {
                 row -> ((Number) row.get("cnt")).intValue()));
     }
 
-    /**
-     * 会话实体转 VO
-     */
+    /** 会话实体转 VO */
     private SessionVO toSessionVO(AiSession session, Integer messageCount, InterviewSession interview) {
         SessionInterviewVO interviewVO = interview == null ? null : new SessionInterviewVO(
                 interview.getResumeText(), interview.getJobTitle(), interview.getDifficulty(),
@@ -183,9 +176,7 @@ public class AiSessionServiceImpl implements AiSessionService {
                 session.getCreatedAt(), session.getUpdatedAt());
     }
 
-    /**
-     * 消息实体转 VO
-     */
+    /** 消息实体转 VO */
     private MessageVO toMessageVO(AiSessionMessage message) {
         return new MessageVO(
                 String.valueOf(message.getId()), String.valueOf(message.getSessionId()),

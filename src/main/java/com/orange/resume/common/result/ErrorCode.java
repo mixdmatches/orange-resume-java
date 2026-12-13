@@ -2,9 +2,7 @@ package com.orange.resume.common.result;
 
 import lombok.Getter;
 
-/**
- * 统一错误码
- */
+/** 统一错误码 */
 @Getter
 public enum ErrorCode {
 

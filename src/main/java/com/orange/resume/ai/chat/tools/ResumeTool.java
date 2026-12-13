@@ -16,10 +16,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
-/**
- * 对话助手的简历查询工具。通过 @Tool/@P 注解由 LangChain4j 自动生成 Schema 并反序列化参数，
- * 通过 @ToolMemoryId 注入会话标识反查当前会话（工具在独立线程执行，不依赖 ThreadLocal）。
- */
+/** 对话助手的简历查询工具 */
 @Component
 @RequiredArgsConstructor
 public class ResumeTool {

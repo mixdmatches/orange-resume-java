@@ -9,13 +9,7 @@ import lombok.Data;
 
 import java.time.Instant;
 
-/**
- * 面试轮次实体，对应 interview_round 表。
- *
- * <p>面试的题目、作答、考察维度、token 用量等「业务数据」
- * 独立成表，不再寄生在 ai_session_message 的 kind 枚举与 extra JSON 中。
- * ai_session_message 回归纯聊天对话流语义。
- */
+/** 面试轮次实体，对应 interview_round 表 */
 @Data
 @TableName("interview_round")
 public class InterviewRound {

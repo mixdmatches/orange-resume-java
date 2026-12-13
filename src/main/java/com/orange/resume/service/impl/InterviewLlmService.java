@@ -53,12 +53,7 @@ public class InterviewLlmService {
     public record PlanResult(Map<String, Object> planMap, List<String> dimensionNames, TokenUsage tokenUsage) {
     }
 
-    /**
-     * 生成面试考察计划（大纲），非流式。失败抛出异常交由上层处理。
-     *
-     * <p>planMap 用于落库 interview_session.plan（JSON），dimensionNames 是维度名称列表，
-     * 供后续逐轮标记覆盖维度。
-     */
+    /** 生成面试考察计划（大纲），非流式 */
     public PlanResult generatePlan(InterviewSession session) {
         String jobHint = jobHint(session.getJobTitle());
         String jdHint = jdHint(session, "制定考察计划时需参考岗位要求");
@@ -86,18 +81,7 @@ public class InterviewLlmService {
         return new PlanResult(planMap, dimensionNames, resp.tokenUsage());
     }
 
-    /**
-     * 流式出题：返回题目内容增量（思考过程走 PartialThinking 事件，不会混入本流）。
-     *
-     * <p>简历与历史问答均由 InterviewChatMemoryStore 还原为多轮对话消息，
-     * 此处只需给出本轮的触发指令，不再重复携带简历与历史文本。
-     *
-     * <p>考察计划（大纲）与已覆盖维度以 {@code planHint} 形式注入系统提示词，
-     * 指导模型从计划中挑选下一未覆盖维度出题。
-     *
-     * <p>调用方传入 {@code usageRef} 用于接收本次出题的 token 用量：流结束后
-     * （{@code toIterable()} 遍历完成）即可从其中读取，落库用于成本观测。
-     */
+    /** 流式出题：返回题目内容增量（思考过程走 PartialThinking 事件，不会混入本流） */
     public Flux<String> streamQuestion(InterviewSession session, int roundIndex,
                                        String planHint, AtomicReference<TokenUsage> usageRef) {
         String memoryId = String.valueOf(session.getSessionId());
@@ -124,12 +108,7 @@ public class InterviewLlmService {
                 .start());
     }
 
-    /**
-     * 生成面试综合评价报告（一次调用），非流式。
-     *
-     * <p>只输出总评：综合得分、各维度评分与点评、一段面向候选人的成长反馈，
-     * 不做逐题评价。失败抛异常交由上层推 error 事件；token 用量随结果返回供上层落库观测。
-     */
+    /** 生成面试综合评价报告（一次调用），非流式 */
     public SummaryResult generateFinal(InterviewSession session, List<HistoryItem> qaList) {
         String jobHint = jobHint(session.getJobTitle());
         String jdHint = jdHint(session, "综合评价时需参考候选人整体表现与岗位要求的匹配度");

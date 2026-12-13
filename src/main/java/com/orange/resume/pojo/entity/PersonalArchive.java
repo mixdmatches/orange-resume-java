@@ -12,10 +12,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 
-/**
- * 个人档案实体，对应 personal_archive 表（列名驼峰，basic/educations 为 JSON 列）
- * 每个用户唯一一份，靠 userId 唯一索引保证
- */
+/** 个人档案实体，对应 personal_archive 表（列名驼峰，basic/educations 为 JSON 列） */
 @Data
 @TableName(value = "personal_archive", autoResultMap = true)
 public class PersonalArchive {

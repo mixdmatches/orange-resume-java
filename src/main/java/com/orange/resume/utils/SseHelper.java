@@ -7,10 +7,7 @@ import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 import java.io.IOException;
 
-/**
- * SSE 推送工具：封装 SseEmitter 的帧推送与生命周期回调（创建/完成直接用 SseEmitter 原生 API）。
- * send(object) 由 Spring 自动序列化为 {@code data: <json>\n\n}，与前端解析对齐。
- */
+/** SSE 推送工具：封装 SseEmitter 的帧推送与生命周期回调（创建/完成直接用 SseEmitter 原生 API） */
 @Component
 public class SseHelper {
 
@@ -20,9 +17,7 @@ public class SseHelper {
         this.aiStreamExecutor = aiStreamExecutor;
     }
 
-    /**
-     * 推送一帧（Spring 自动输出 data: <json>\n\n）。
-     */
+    /** 推送一帧（Spring 自动输出 data: \n\n） */
     public void send(SseEmitter emitter, Object data) {
         try {
             emitter.send(data);

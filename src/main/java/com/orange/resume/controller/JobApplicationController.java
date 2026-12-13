@@ -26,9 +26,7 @@ import org.springframework.web.bind.annotation.RestController;
 import java.util.List;
 import java.util.Map;
 
-/**
- * 求职流程看板接口
- */
+/** 求职流程看板接口 */
 @Tag(name = "求职看板 Job Applications")
 @RestController
 @RequestMapping("/job-applications")
@@ -37,33 +35,21 @@ public class JobApplicationController {
 
     private final JobApplicationService jobApplicationService;
 
-    /**
-     * 新增投递记录
-     * @param dto       投递信息
-     * @return 新建的投递卡片
-     */
+    /** 新增投递记录 */
     @Operation(summary = "新增投递记录")
     @PostMapping
     public Result<JobApplicationVO> create(@Valid @RequestBody CreateJobApplicationDTO dto) {
         return Result.success(jobApplicationService.create(dto));
     }
 
-    /**
-     * 查询投递列表
-     * @param staleDays 无进展提醒阈值（天），默认 14
-     * @return 按投递时间倒序的投递卡片列表
-     */
+    /** 查询投递列表 */
     @Operation(summary = "投递列表")
     @GetMapping
     public Result<List<JobApplicationVO>> list(@RequestParam(value = "staleDays", defaultValue = "14") int staleDays) {
         return Result.success(jobApplicationService.list(staleDays));
     }
 
-    /**
-     * 获取看板视图
-     * @param staleDays 无进展提醒阈值（天），默认 14
-     * @return 看板数据（各状态列 + 汇总计数）
-     */
+    /** 获取看板视图 */
     @Operation(summary = "看板视图（按状态分列）")
     @GetMapping("/board")
     public Result<JobApplicationBoardVO> board(
@@ -71,11 +57,7 @@ public class JobApplicationController {
         return Result.success(jobApplicationService.board(staleDays));
     }
 
-    /**
-     * 获取统计面板
-     * @param staleDays 无进展提醒阈值（天），默认 14
-     * @return 统计数据
-     */
+    /** 获取统计面板 */
     @Operation(summary = "统计面板（转化率、响应时间、阶段停留时长）")
     @GetMapping("/stats")
     public Result<JobApplicationStatsVO> stats(
@@ -83,12 +65,7 @@ public class JobApplicationController {
         return Result.success(jobApplicationService.stats(staleDays));
     }
 
-    /**
-     * 获取投递详情
-     * @param id        投递记录 ID
-     * @param staleDays 无进展提醒阈值（天），默认 14
-     * @return 投递卡片与时间线
-     */
+    /** 获取投递详情 */
     @Operation(summary = "投递详情（含时间线）")
     @GetMapping("/{id}")
     public Result<JobApplicationDetailVO> detail(
@@ -97,12 +74,7 @@ public class JobApplicationController {
         return Result.success(jobApplicationService.detail(id, staleDays));
     }
 
-    /**
-     * 更新投递信息
-     * @param id        投递记录 ID
-     * @param dto       待更新字段
-     * @return 更新后的投递卡片
-     */
+    /** 更新投递信息 */
     @Operation(summary = "更新投递信息（不改状态）")
     @PutMapping("/{id}")
     public Result<JobApplicationVO> update(@PathVariable("id") Long id,
@@ -110,12 +82,7 @@ public class JobApplicationController {
         return Result.success(jobApplicationService.update(id, dto));
     }
 
-    /**
-     * 变更投递状态
-     * @param id        投递记录 ID
-     * @param dto       目标状态与备注
-     * @return 变更后的投递卡片
-     */
+    /** 变更投递状态 */
     @Operation(summary = "变更投递状态（看板拖拽）")
     @PutMapping("/{id}/status")
     public Result<JobApplicationVO> changeStatus(
@@ -124,11 +91,7 @@ public class JobApplicationController {
         return Result.success(jobApplicationService.changeStatus(id, dto));
     }
 
-    /**
-     * 删除投递记录
-     * @param id        投递记录 ID
-     * @return 固定返回 { success: true }
-     */
+    /** 删除投递记录 */
     @Operation(summary = "删除投递记录")
     @DeleteMapping("/{id}")
     public Result<Map<String, Boolean>> delete(@PathVariable("id") Long id) {

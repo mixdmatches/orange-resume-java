@@ -40,11 +40,7 @@ public class InterviewServiceImpl implements InterviewService {
 
     private static final String DELETED = "deleted";
 
-    /**
-     * 面试流程状态：已创建 / 等待作答 / 总结生成中 / 已结束。
-     * 取值必须落在 interview_session.currentStep 的 ENUM 定义内，
-     * 否则 MySQL 严格模式会抛 Data truncated for column 'currentStep'。
-     */
+    /** 面试流程状态：已创建 / 等待作答 / 总结生成中 / 已结束 */
     private static final String STEP_CREATED = "created";
     private static final String STEP_WAITING_ANSWER = "waiting_answer";
     private static final String STEP_SUMMARIZING = "summarizing";
@@ -114,7 +110,7 @@ public class InterviewServiceImpl implements InterviewService {
         return new InterviewListVO(items, total, page, pageSize);
     }
 
-    /** 面试列表项：interview_session 与 ai_session 事务内强绑定，字段均 NOT NULL 有默认值 */
+    /** 面试列表项：interview_session 与 ai_session 事务内强绑定 */
     private InterviewListItemVO toListItemVO(AiSession session, InterviewSession interview) {
         return new InterviewListItemVO(
                 String.valueOf(session.getId()), session.getTitle(),
@@ -280,7 +276,7 @@ public class InterviewServiceImpl implements InterviewService {
         return emitter;
     }
 
-    /** 流式出下一题：推送 question_start → 增量 question → 落库 → question_done；失败仅推 error */
+    /** 流式出下一题：推送 question_start → 增量 question → 落库 → question_done */
     private void askQuestion(SseEmitter emitter, InterviewCtx ctx) {
         InterviewSession session = ctx.interview();
         int roundIndex = (session.getCurrentRound() == null ? 0 : session.getCurrentRound()) + 1;
@@ -504,10 +500,7 @@ public class InterviewServiceImpl implements InterviewService {
         interviewMapper.updateById(upd);
     }
 
-    /**
-     * 记录总结生成的 token 用量，仅作成本观测的旁路日志。
-     * 面试业务数据已全部走 interview_round 表，不再写消息表。
-     */
+    /** 记录总结生成的 token 用量，仅作成本观测的旁路日志 */
     private void logTokenUsage(Long sessionId, TokenUsage usage) {
         if (usage == null) {
             return;
@@ -540,11 +533,7 @@ public class InterviewServiceImpl implements InterviewService {
         interviewMapper.updateById(upd);
     }
 
-    /**
-     * 原子抢占「总结生成中」状态：仅当当前状态既非 finished 也非 summarizing 时才更新成功。
-     * 依靠数据库单条 UPDATE 的行级原子性，并发请求中只有一个影响行数为 1，
-     * 其余为 0 并抛出异常，从而杜绝重复生成总结、重复写入逐题评价。
-     */
+    /** 原子抢占「总结生成中」状态：仅当当前状态既非 finished 也非 summarizing 时才更新成功 */
     private void claimFinishing(Long sessionId) {
         int updated = interviewMapper.update(null, Wrappers.<InterviewSession>lambdaUpdate()
                 .set(InterviewSession::getCurrentStep, STEP_SUMMARIZING)

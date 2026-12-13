@@ -2,10 +2,7 @@ package com.orange.resume.pojo.dto;
 
 import jakarta.validation.constraints.Size;
 
-/**
- * 档案教育经历（不含简历展示层的 visible 字段）
- * id 使用稳定 UUID，后端校验同一档案内不重复
- */
+/** 档案教育经历（不含简历展示层的 visible 字段） */
 public record PersonalArchiveEducationDTO(
 
         String id,

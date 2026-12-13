@@ -20,17 +20,10 @@ public class ChatAiServiceConfig {
     /** 单次对话允许的最大工具调用轮次，防止模型异常时无限重试 */
     private static final int MAX_TOOL_CALLING_ROUND_TRIPS = 8;
 
-    /**
-     * 以数据库为历史真源的聊天记忆存储。
-     * 注入具体类型而非 ChatMemoryStore 接口：面试模块另有 InterviewChatMemoryStore
-     * 实现同一接口，按接口注入会产生候选歧义导致启动失败。
-     */
+    /** 以数据库为历史真源的聊天记忆存储 */
     private final DbChatMemoryStore chatMemoryStore;
 
-    /**
-     * 每个 memoryId（会话 ID）创建一个滑动窗口记忆，历史由 ChatMemoryStore 从数据库读取。
-     * 该窗口只承载单轮对话（调用前驱逐），避免同一消息在上下文中重复出现。
-     */
+    /** 每个 memoryId（会话 ID）创建一个滑动窗口记忆，历史由 ChatMemoryStore 从数据库读取 */
     @Bean
     public ChatMemoryProvider chatMemoryProvider() {
         return memoryId -> MessageWindowChatMemory.builder()

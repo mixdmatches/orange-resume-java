@@ -15,11 +15,7 @@ import org.springframework.stereotype.Component;
 import java.util.ArrayList;
 import java.util.List;
 
-/**
- * 以数据库为历史真源的聊天记忆存储：memoryId 即会话 ID。
- * 只负责把已完成的对话读给模型，写入由业务层在关键节点控制，
- * 避免框架把工具中间轮、异常输出等内部态当成历史落库。
- */
+/** 以数据库为历史真源的聊天记忆存储：memoryId 即会话 ID */
 @Slf4j
 @Component
 @RequiredArgsConstructor
@@ -33,11 +29,7 @@ public class DbChatMemoryStore implements ChatMemoryStore {
 
     private final AiSessionMessageMapper messageMapper;
 
-    /**
-     * 读取会话最近的可用历史：剔除失败消息、未完成消息与空 assistant 占位，
-     * 并按时间正序返回。兜底修复脏数据：连续 assistant 只保留最后一条。
-     * 同一轮对话内的重复回读命中线程本地快照，避免放大为多次 SQL。
-     */
+    /** 读取会话最近的可用历史：剔除失败消息、未完成消息与空 assistant 占位， */
     @Override
     public List<ChatMessage> getMessages(Object memoryId) {
         Long sessionId = parseSessionId(memoryId);
@@ -79,18 +71,12 @@ public class DbChatMemoryStore implements ChatMemoryStore {
         return result;
     }
 
-    /**
-     * 空实现：框架每次窗口变化都会回调，其中包含系统消息、工具中间轮等内部态，
-     * 若在此落库会污染历史。历史写入统一由 ChatStreamServiceImpl 按轮次完成。
-     */
+    /** 空实现：框架每次窗口变化都会回调，其中包含系统消息、工具中间轮等内部态， */
     @Override
     public void updateMessages(Object memoryId, List<ChatMessage> messages) {
     }
 
-    /**
-     * 空实现：evictChatMemory 仅驱逐内存实例，不应删除用户真实历史；
-     * 会话删除时由会话管理流程自行清理。
-     */
+    /** 空实现：evictChatMemory 仅驱逐内存实例，不应删除用户真实历史 */
     @Override
     public void deleteMessages(Object memoryId) {
     }

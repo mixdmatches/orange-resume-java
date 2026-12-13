@@ -8,16 +8,11 @@ import dev.langchain4j.service.AiServices;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
-/**
- * 模拟面试 AI 服务的装配配置
- */
+/** 模拟面试 AI 服务的装配配置 */
 @Configuration
 public class InterviewAiServiceConfig {
 
-    /**
-     * 面试对话记忆的窗口上限。面试轮次通常在 10 轮以内，
-     * 加上系统提示词与简历消息，容量远大于实际用量，仅作为容器避免驱逐。
-     */
+    /** 面试对话记忆的窗口上限 */
     private static final int MEMORY_MAX_MESSAGES = 100;
 
     /** 结构化服务：生成综合评价报告，不挂记忆 */
@@ -38,10 +33,7 @@ public class InterviewAiServiceConfig {
                 .build();
     }
 
-    /**
-     * 出题服务：挂面试专用记忆，历史问答由 InterviewChatMemoryStore 从库中还原。
-     * 必须与结构化服务分属不同实例，否则未标注 @MemoryId 的方法会共用 DEFAULT 记忆。
-     */
+    /** 出题服务：挂面试专用记忆，历史问答由 InterviewChatMemoryStore 从库中还原 */
     @Bean
     public InterviewQuestionAiService interviewQuestionAiService(StreamingChatModel streamingChatModel,
                                                                  InterviewChatMemoryStore memoryStore) {
