@@ -205,7 +205,7 @@ public class InterviewServiceImpl implements InterviewService {
         upd.setStartedAt(TimeUtil.nowUtc());
         interviewMapper.updateById(upd);
 
-        SseEmitter emitter = sseHelper.create();
+        SseEmitter emitter = new SseEmitter(0L);
         sseHelper.execute(() -> startAndAsk(emitter, ctx));
         return emitter;
     }
@@ -258,7 +258,7 @@ public class InterviewServiceImpl implements InterviewService {
             claimFinishing(id);
         }
 
-        SseEmitter emitter = sseHelper.create();
+        SseEmitter emitter = new SseEmitter(0L);
         if (lastRound) {
             sseHelper.execute(() -> summarize(emitter, ctx));
         } else {
@@ -276,7 +276,7 @@ public class InterviewServiceImpl implements InterviewService {
         }
         // 原子抢占 summarizing 态，并发 /finish 只有一个能成功
         claimFinishing(id);
-        SseEmitter emitter = sseHelper.create();
+        SseEmitter emitter = new SseEmitter(0L);
         sseHelper.execute(() -> summarize(emitter, ctx));
         return emitter;
     }
@@ -308,7 +308,7 @@ public class InterviewServiceImpl implements InterviewService {
             sseHelper.send(emitter, Map.of("event", "question_done", "round", roundIndex,
                     "totalRounds", session.getQuestionCount()));
         }
-        sseHelper.complete(emitter);
+        emitter.complete();
     }
 
     /** 把考察计划中的下一个未覆盖维度标记为已覆盖（出题提示词已要求模型按顺序选维度） */
@@ -422,7 +422,7 @@ public class InterviewServiceImpl implements InterviewService {
             saveSummaryFailure(ctx.session().getId(), errMsg);
             sseHelper.send(emitter, Map.of("event", "error", "message", errMsg));
             markFinished(ctx);
-            sseHelper.complete(emitter);
+            emitter.complete();
             return;
         }
         // 先落库评分并推进状态机（核心流程，不受 SSE 推送影响），再尽力推送 SSE 事件
@@ -434,7 +434,7 @@ public class InterviewServiceImpl implements InterviewService {
                 "totalScore", result.scoreDetail().overallScore(),
                 "summary", result.summaryText(),
                 "scoreDetail", result.scoreDetail()));
-        sseHelper.complete(emitter);
+        emitter.complete();
     }
 
     // ===================== 流程辅助 =====================

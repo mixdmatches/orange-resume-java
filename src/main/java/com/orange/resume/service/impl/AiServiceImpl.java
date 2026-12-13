@@ -36,7 +36,7 @@ public class AiServiceImpl implements AiTlService {
 
     @Override
     public SseEmitter pdfToJsonStream(String pdfText) {
-        SseEmitter emitter = sseHelper.create();
+        SseEmitter emitter = new SseEmitter(0L);
         sseHelper.execute(() -> {
             try {
                 ChatRequest request = ChatRequest.builder()
@@ -58,7 +58,7 @@ public class AiServiceImpl implements AiTlService {
                     @Override
                     public void onCompleteResponse(ChatResponse response) {
                         sseHelper.send(emitter, Map.of("done", true));
-                        sseHelper.complete(emitter);
+                        emitter.complete();
                     }
 
                     @Override

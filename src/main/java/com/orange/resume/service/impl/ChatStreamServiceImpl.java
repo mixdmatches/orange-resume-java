@@ -61,7 +61,7 @@ public class ChatStreamServiceImpl implements ChatStreamService {
         Long userMsgId = saveUserMessage(sessionId, content);
         Long assistantMsgId = saveAssistantPlaceholder(sessionId);
 
-        SseEmitter emitter = sseHelper.create();
+        SseEmitter emitter = new SseEmitter(0L);
         sseHelper.execute(() -> streamChat(emitter, session, content, userMsgId, assistantMsgId));
         return emitter;
     }
@@ -138,7 +138,7 @@ public class ChatStreamServiceImpl implements ChatStreamService {
             tokenUsage = response.tokenUsage();
             persist(STATUS_DONE, null);
             sseHelper.send(emitter, Map.of("type", "done", "messageId", String.valueOf(assistantMsgId)));
-            sseHelper.complete(emitter);
+            emitter.complete();
         }
 
         /** 异常结束：落库为 failed，推送 error 帧并关闭连接 */
