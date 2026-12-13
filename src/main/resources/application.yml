@@ -2,6 +2,13 @@ server:
   port: ${SERVER_PORT:8080}
   servlet:
     context-path: /api
+  # SSE 长连接会占用 servlet 线程，扩容 Tomcat 线程与连接数，避免并发下请求排队
+  tomcat:
+    threads:
+      max: 400
+      min-spare: 40
+    max-connections: 10000
+    accept-count: 200
 
 spring:
   application:
@@ -17,6 +24,14 @@ spring:
     url: ${DB_URL:jdbc:mysql://localhost:3306/orange_resume?useUnicode=true&characterEncoding=utf8&serverTimezone=UTC&useSSL=false&allowPublicKeyRetrieval=true}
     username: ${DB_USERNAME:root}
     password: ${DB_PASSWORD:}
+    # HikariCP 连接池：AI 流式长任务占连接时间较长，扩大连接数避免普通接口排队
+    hikari:
+      maximum-pool-size: ${DB_POOL_MAX_SIZE:30}
+      minimum-idle: ${DB_POOL_MIN_IDLE:10}
+      connection-timeout: 30000
+      idle-timeout: 600000
+      max-lifetime: 1800000
+      pool-name: OrangeResumeHikari
 
   data:
     redis:

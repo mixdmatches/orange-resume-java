@@ -82,6 +82,8 @@ public class UserServiceImpl implements UserService {
     public void deleteAccount() {
         Integer userId = LoginUser.current().userId();
         userMapper.deleteById(userId);
+        // 失效 JWT 鉴权的用户存在性缓存，使旧 Token 立即失效
+        redisTemplate.delete(String.format(RedisKeys.USER_EXISTS, userId));
         revokeAllTokens();
     }
 

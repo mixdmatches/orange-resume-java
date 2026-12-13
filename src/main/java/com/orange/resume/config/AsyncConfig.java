@@ -17,9 +17,10 @@ public class AsyncConfig {
     @Bean("aiStreamExecutor")
     public TaskExecutor aiStreamExecutor() {
         ThreadPoolTaskExecutor executor = new ThreadPoolTaskExecutor();
-        executor.setCorePoolSize(8);
-        executor.setMaxPoolSize(32);
-        executor.setQueueCapacity(200);
+        // AI 流式为长任务（数十秒），核心线程数按并发 SSE 会话规模放大，避免排队导致首 token 延迟
+        executor.setCorePoolSize(32);
+        executor.setMaxPoolSize(128);
+        executor.setQueueCapacity(500);
         executor.setThreadNamePrefix("ai-stream-");
         executor.setRejectedExecutionHandler(new ThreadPoolExecutor.CallerRunsPolicy());
         executor.initialize();
