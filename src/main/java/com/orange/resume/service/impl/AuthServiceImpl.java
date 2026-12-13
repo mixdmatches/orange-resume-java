@@ -15,7 +15,6 @@ import com.orange.resume.security.JwtTokenProvider;
 import com.orange.resume.security.LoginUser;
 import com.orange.resume.service.AuthService;
 import com.orange.resume.service.UserService;
-import com.orange.resume.utils.HmacUtil;
 import io.jsonwebtoken.Claims;
 import io.jsonwebtoken.JwtException;
 import jakarta.mail.MessagingException;
@@ -29,8 +28,13 @@ import org.springframework.mail.javamail.MimeMessageHelper;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 
+import javax.crypto.Mac;
+import javax.crypto.spec.SecretKeySpec;
 import java.nio.charset.StandardCharsets;
+import java.security.InvalidKeyException;
+import java.security.NoSuchAlgorithmException;
 import java.time.Duration;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.ThreadLocalRandom;
@@ -170,7 +174,7 @@ public class AuthServiceImpl implements AuthService {
         }
 
         String code = String.valueOf(ThreadLocalRandom.current().nextInt(100000, 1000000));
-        String codeHash = HmacUtil.hmacSha256Hex(code, otpProperties.hmacSecret());
+        String codeHash = hmacSha256Hex(code, otpProperties.hmacSecret());
         redisTemplate.opsForValue().set(String.format(RedisKeys.CODE, prefix, email), codeHash,
                 Duration.ofSeconds(otpProperties.codeTtlSeconds()));
         redisTemplate.opsForValue().set(cooldownKey, "1",
@@ -196,7 +200,7 @@ public class AuthServiceImpl implements AuthService {
         if (storedHash == null) {
             throw new BizException(ErrorCode.BAD_REQUEST, "验证码已过期或不存在");
         }
-        if (!HmacUtil.hmacSha256Hex(code, otpProperties.hmacSecret()).equals(storedHash)) {
+        if (!hmacSha256Hex(code, otpProperties.hmacSecret()).equals(storedHash)) {
             Long newAttempts = redisTemplate.opsForValue().increment(attemptsKey);
             if (newAttempts != null && newAttempts == 1L) {
                 redisTemplate.expire(attemptsKey, Duration.ofSeconds(otpProperties.codeTtlSeconds()));
@@ -230,5 +234,16 @@ public class AuthServiceImpl implements AuthService {
     private UserInfoVO toUserInfo(User user) {
         return new UserInfoVO(user.getId(), user.getUsername(), user.getEmail(),
                 user.getNickname(), user.getAvatar());
+    }
+
+    /** 计算 HmacSHA256 并输出小写 hex（验证码摘要，Redis 不存明文） */
+    private String hmacSha256Hex(String data, String secret) {
+        try {
+            Mac mac = Mac.getInstance("HmacSHA256");
+            mac.init(new SecretKeySpec(secret.getBytes(StandardCharsets.UTF_8), "HmacSHA256"));
+            return HexFormat.of().formatHex(mac.doFinal(data.getBytes(StandardCharsets.UTF_8)));
+        } catch (NoSuchAlgorithmException | InvalidKeyException e) {
+            throw new IllegalStateException("HMAC 计算失败", e);
+        }
     }
 }
