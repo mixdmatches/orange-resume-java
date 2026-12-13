@@ -2,6 +2,8 @@ package com.orange.resume.ai.memory;
 
 import dev.langchain4j.data.message.ChatMessage;
 
+import java.util.List;
+
 /**
  * 单轮对话的历史快照，绑定在线程上。
  * LangChain4j 在一次调用中会多次回读 ChatMemoryStore，
@@ -11,7 +13,7 @@ public final class ChatHistorySnapshot {
 
     private static final InheritableThreadLocal<ChatHistorySnapshot> CURRENT = new InheritableThreadLocal<>();
 
-    private volatile java.util.List<ChatMessage> messages;
+    private volatile List<ChatMessage> messages;
 
     private ChatHistorySnapshot() {
     }
@@ -34,12 +36,12 @@ public final class ChatHistorySnapshot {
     }
 
     /** 获取已缓存的快照，尚未加载时返回 null */
-    public java.util.List<ChatMessage> messages() {
+    public List<ChatMessage> messages() {
         return messages;
     }
 
     /** 缓存历史快照 */
-    public void cache(java.util.List<ChatMessage> messages) {
+    public void cache(List<ChatMessage> messages) {
         this.messages = messages;
     }
 }

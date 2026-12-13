@@ -15,6 +15,7 @@ import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 
+import java.util.Objects;
 import java.util.stream.Collectors;
 
 /**
@@ -98,7 +99,7 @@ public class GlobalExceptionHandler {
     private String joinFieldErrors(BindException e) {
         String message = e.getBindingResult().getFieldErrors().stream()
                 .map(DefaultMessageSourceResolvable::getDefaultMessage)
-                .filter(java.util.Objects::nonNull)
+                .filter(Objects::nonNull)
                 .collect(Collectors.joining("; "));
         return message.isBlank() ? ErrorCode.BAD_REQUEST.getMessage() : message;
     }

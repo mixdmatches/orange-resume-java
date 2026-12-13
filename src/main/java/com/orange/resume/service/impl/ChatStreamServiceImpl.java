@@ -14,6 +14,7 @@ import com.orange.resume.service.AiSessionService;
 import com.orange.resume.service.ChatStreamService;
 import com.orange.resume.utils.SseHelper;
 import com.orange.resume.utils.TimeUtil;
+import dev.langchain4j.model.chat.response.ChatResponse;
 import dev.langchain4j.model.output.TokenUsage;
 import dev.langchain4j.service.tool.ToolExecution;
 import lombok.RequiredArgsConstructor;
@@ -131,7 +132,7 @@ public class ChatStreamServiceImpl implements ChatStreamService {
         }
 
         /** 正常结束：记录 token 用量、落库为 done，推送 done 帧并关闭连接 */
-        private void settleSuccess(dev.langchain4j.model.chat.response.ChatResponse response) {
+        private void settleSuccess(ChatResponse response) {
             if (!settled.compareAndSet(false, true)) {
                 return;
             }

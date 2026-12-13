@@ -109,7 +109,7 @@ public class InterviewLlmService {
         // 每轮出题前清空系统提示词缓存，避免上一轮的系统消息残留叠加
         memoryStore.reset(memoryId);
         String roundInput = roundIndex <= 1 ? "现在开始面试，请提出第 1 个问题。" : "请提出第 " + roundIndex + " 个问题。";
-        dev.langchain4j.service.TokenStream stream = questionAiService.askQuestion(
+        var stream = questionAiService.askQuestion(
                 memoryId, jobHint, jdHint, session.getQuestionCount(),
                 difficulty, difficultyHint, roundIndex, planHint, roundInput);
         return Flux.create(sink -> stream

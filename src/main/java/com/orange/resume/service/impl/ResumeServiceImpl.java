@@ -1,8 +1,6 @@
 package com.orange.resume.service.impl;
 
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
-import com.fasterxml.jackson.core.type.TypeReference;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.orange.resume.common.exception.BizException;
 import com.orange.resume.common.result.ErrorCode;
 import com.orange.resume.common.result.PageResult;
@@ -10,7 +8,6 @@ import com.orange.resume.mapper.ResumeMapper;
 import com.orange.resume.pojo.dto.CreateResumeDTO;
 import com.orange.resume.pojo.dto.UpdateResumeDTO;
 import com.orange.resume.pojo.entity.Resume;
-import com.orange.resume.pojo.vo.ResumeDuplicateVO;
 import com.orange.resume.pojo.vo.ResumeSummaryVO;
 import com.orange.resume.pojo.vo.ResumeUpdateResultVO;
 import com.orange.resume.security.LoginUser;
@@ -32,7 +29,6 @@ import java.util.UUID;
 public class ResumeServiceImpl implements ResumeService {
 
     private final ResumeMapper resumeMapper;
-    private final ObjectMapper objectMapper;
 
     @Override
     public String create(CreateResumeDTO dto) {
@@ -127,16 +123,5 @@ public class ResumeServiceImpl implements ResumeService {
             throw new BizException(ErrorCode.FORBIDDEN, "无权限操作该简历");
         }
         return resume;
-    }
-
-    /**
-     * 深拷贝 content，避免复制后与原记录共享嵌套引用
-     */
-    private Map<String, Object> deepCopy(Map<String, Object> content) {
-        if (content == null) {
-            return null;
-        }
-        return objectMapper.convertValue(content, new TypeReference<>() {
-        });
     }
 }

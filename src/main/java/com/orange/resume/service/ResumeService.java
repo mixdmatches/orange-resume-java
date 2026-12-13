@@ -3,7 +3,6 @@ package com.orange.resume.service;
 import com.orange.resume.common.result.PageResult;
 import com.orange.resume.pojo.dto.CreateResumeDTO;
 import com.orange.resume.pojo.dto.UpdateResumeDTO;
-import com.orange.resume.pojo.vo.ResumeDuplicateVO;
 import com.orange.resume.pojo.vo.ResumeSummaryVO;
 import com.orange.resume.pojo.vo.ResumeUpdateResultVO;
 

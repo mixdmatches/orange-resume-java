@@ -509,7 +509,7 @@ public class InterviewServiceImpl implements InterviewService {
      * 记录总结生成的 token 用量，仅作成本观测的旁路日志。
      * 面试业务数据已全部走 interview_round 表，不再写消息表。
      */
-    private void logTokenUsage(Long sessionId, dev.langchain4j.model.output.TokenUsage usage) {
+    private void logTokenUsage(Long sessionId, TokenUsage usage) {
         if (usage == null) {
             return;
         }
