@@ -6,7 +6,6 @@ import com.orange.resume.mapper.AiSessionMapper;
 import com.orange.resume.mapper.ResumeMapper;
 import com.orange.resume.pojo.entity.AiSession;
 import com.orange.resume.pojo.entity.Resume;
-import com.orange.resume.utils.TimeUtil;
 import dev.langchain4j.agent.tool.Tool;
 import dev.langchain4j.agent.tool.ToolMemoryId;
 import lombok.RequiredArgsConstructor;
@@ -72,7 +71,7 @@ public class ResumeTool {
             Map<String, Object> m = new HashMap<>();
             m.put("id", r.getId());
             m.put("title", r.getTitle());
-            m.put("updatedAt", TimeUtil.toInstant(r.getUpdatedAt()));
+            m.put("updatedAt", r.getUpdatedAt());
             m.put("current", r.getId().equals(session.getResumeId()));
             list.add(m);
         }

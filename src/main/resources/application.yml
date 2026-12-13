@@ -14,7 +14,7 @@ spring:
 
   datasource:
     driver-class-name: com.mysql.cj.jdbc.Driver
-    url: ${DB_URL:jdbc:mysql://localhost:3306/orange_resume?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&useSSL=false&allowPublicKeyRetrieval=true}
+    url: ${DB_URL:jdbc:mysql://localhost:3306/orange_resume?useUnicode=true&characterEncoding=utf8&serverTimezone=UTC&useSSL=false&allowPublicKeyRetrieval=true}
     username: ${DB_USERNAME:root}
     password: ${DB_PASSWORD:}
 
@@ -40,7 +40,10 @@ spring:
             enable: true
 
   jackson:
-    time-zone: Asia/Shanghai
+    # 时间字段统一为 Instant，序列化直接输出 UTC 的 ISO-8601（如 2026-12-13T05:00:00Z），
+    # 前端按浏览器本地时区显示；不再需要 time-zone 干预，避免对无时区类型做二次解释
+    serialization:
+      write-dates-as-timestamps: false
 
 langchain4j:
   open-ai:

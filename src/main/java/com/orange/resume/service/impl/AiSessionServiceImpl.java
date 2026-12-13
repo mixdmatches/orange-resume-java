@@ -18,7 +18,6 @@ import com.orange.resume.pojo.vo.SessionListVO;
 import com.orange.resume.pojo.vo.SessionVO;
 import com.orange.resume.security.LoginUser;
 import com.orange.resume.service.AiSessionService;
-import com.orange.resume.utils.TimeUtil;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
@@ -181,7 +180,7 @@ public class AiSessionServiceImpl implements AiSessionService {
         return new SessionVO(
                 String.valueOf(session.getId()), session.getResumeId(), session.getUserId(),
                 session.getType(), session.getTitle(), session.getStatus(), messageCount, interviewVO,
-                TimeUtil.toInstant(session.getCreatedAt()), TimeUtil.toInstant(session.getUpdatedAt()));
+                session.getCreatedAt(), session.getUpdatedAt());
     }
 
     /**
@@ -193,6 +192,6 @@ public class AiSessionServiceImpl implements AiSessionService {
                 message.getRole(), message.getKind(), message.getContent(),
                 message.getPromptTokens(), message.getCompletionTokens(),
                 message.getToolCalls(), message.getStreamStatus(),
-                message.getErrorMessage(), TimeUtil.toInstant(message.getCreatedAt()));
+                message.getErrorMessage(), message.getCreatedAt());
     }
 }

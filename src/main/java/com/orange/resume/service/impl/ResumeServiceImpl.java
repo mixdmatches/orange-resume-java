@@ -12,10 +12,10 @@ import com.orange.resume.pojo.vo.ResumeSummaryVO;
 import com.orange.resume.pojo.vo.ResumeUpdateResultVO;
 import com.orange.resume.security.LoginUser;
 import com.orange.resume.service.ResumeService;
-import com.orange.resume.utils.TimeUtil;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
+import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -51,8 +51,8 @@ public class ResumeServiceImpl implements ResumeService {
         List<ResumeSummaryVO> list = rows.stream()
                 .map(r -> new ResumeSummaryVO(
                         r.getId(), r.getTitle(), r.getTemplateId(),
-                        TimeUtil.toEpochMilli(r.getCreatedAt()),
-                        TimeUtil.toEpochMilli(r.getUpdatedAt())))
+                        epochMilli(r.getCreatedAt()),
+                        epochMilli(r.getUpdatedAt())))
                 .toList();
         long total = resumeMapper.selectCount(Wrappers.<Resume>lambdaQuery()
                 .eq(Resume::getUserId, userId));
@@ -70,8 +70,8 @@ public class ResumeServiceImpl implements ResumeService {
         merged.put("id", resume.getId());
         merged.put("title", resume.getTitle());
         merged.put("templateId", resume.getTemplateId());
-        merged.put("createdAt", TimeUtil.toEpochMilli(resume.getCreatedAt()));
-        merged.put("updatedAt", TimeUtil.toEpochMilli(resume.getUpdatedAt()));
+        merged.put("createdAt", epochMilli(resume.getCreatedAt()));
+        merged.put("updatedAt", epochMilli(resume.getUpdatedAt()));
         return merged;
     }
 
@@ -91,7 +91,7 @@ public class ResumeServiceImpl implements ResumeService {
         resumeMapper.updateById(update);
 
         Resume fresh = resumeMapper.selectById(resumeId);
-        return new ResumeUpdateResultVO(resumeId, TimeUtil.toEpochMilli(fresh.getUpdatedAt()));
+        return new ResumeUpdateResultVO(resumeId, epochMilli(fresh.getUpdatedAt()));
     }
 
     @Override
@@ -123,5 +123,9 @@ public class ResumeServiceImpl implements ResumeService {
             throw new BizException(ErrorCode.FORBIDDEN, "无权限操作该简历");
         }
         return resume;
+    }
+
+    private static Long epochMilli(Instant instant) {
+        return instant == null ? null : instant.toEpochMilli();
     }
 }

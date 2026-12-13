@@ -23,14 +23,13 @@ import com.orange.resume.pojo.vo.JobApplicationStatusCountVO;
 import com.orange.resume.pojo.vo.JobApplicationVO;
 import com.orange.resume.security.LoginUser;
 import com.orange.resume.service.JobApplicationService;
-import com.orange.resume.utils.TimeUtil;
 import lombok.RequiredArgsConstructor;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 
-import java.time.LocalDateTime;
+import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.DoubleSummaryStatistics;
@@ -65,7 +64,7 @@ public class JobApplicationServiceImpl implements JobApplicationService {
             if (existing == null) {
                 throw new BizException(ErrorCode.USER_ALREADY_EXISTS, "该投递记录已存在");
             }
-            return toVO(existing, TimeUtil.nowUtc(), DEFAULT_STALE_DAYS);
+            return toVO(existing, Instant.now(), DEFAULT_STALE_DAYS);
         }
     }
 
@@ -99,20 +98,20 @@ public class JobApplicationServiceImpl implements JobApplicationService {
             app.setResumeTitle(resume.getTitle());
         }
 
-        LocalDateTime appliedAt = resolveAppliedAt(dto);
+        Instant appliedAt = resolveAppliedAt(dto);
         app.setAppliedAt(appliedAt);
         app.setStatusChangedAt(appliedAt);
         applicationMapper.insert(app);
 
         insertEvent(app, null, status.getCode(), dto.note(), appliedAt);
-        return toVO(app, TimeUtil.nowUtc(), DEFAULT_STALE_DAYS);
+        return toVO(app, Instant.now(), DEFAULT_STALE_DAYS);
     }
 
     /**
      * 按去重键回查已存在的投递记录，日期按天比较以对齐唯一索引
      */
     private JobApplication findExisting(CreateJobApplicationDTO dto) {
-        LocalDateTime appliedAt = resolveAppliedAt(dto);
+        Instant appliedAt = resolveAppliedAt(dto);
         return applicationMapper.selectOne(Wrappers.<JobApplication>lambdaQuery()
                 .eq(JobApplication::getUserId, LoginUser.current().userId())
                 .eq(JobApplication::getCompany, dto.company().trim())
@@ -124,8 +123,8 @@ public class JobApplicationServiceImpl implements JobApplicationService {
     /**
      * 解析投递时间：未传则取当前时间，传了则按毫秒时间戳转换
      */
-    private LocalDateTime resolveAppliedAt(CreateJobApplicationDTO dto) {
-        return dto.appliedAt() == null ? TimeUtil.nowUtc() : TimeUtil.fromEpochMilli(dto.appliedAt());
+    private Instant resolveAppliedAt(CreateJobApplicationDTO dto) {
+        return dto.appliedAt() == null ? Instant.now() : Instant.ofEpochMilli(dto.appliedAt());
     }
 
     /**
@@ -136,7 +135,7 @@ public class JobApplicationServiceImpl implements JobApplicationService {
      */
     @Override
     public List<JobApplicationVO> list(int staleDays) {
-        LocalDateTime now = TimeUtil.nowUtc();
+        Instant now = Instant.now();
         int threshold = normalizeStaleDays(staleDays);
         return selectByCurrentUser().stream()
                 .map(app -> toVO(app, now, threshold))
@@ -153,7 +152,7 @@ public class JobApplicationServiceImpl implements JobApplicationService {
     public JobApplicationDetailVO detail(Long id, int staleDays) {
         JobApplication app = getWithOwnerCheck(id);
         int threshold = normalizeStaleDays(staleDays);
-        LocalDateTime now = TimeUtil.nowUtc();
+        Instant now = Instant.now();
         List<JobApplicationEvent> events = eventMapper.selectList(Wrappers.<JobApplicationEvent>lambdaQuery()
                 .eq(JobApplicationEvent::getApplicationId, id)
                 .orderByAsc(JobApplicationEvent::getOccurredAt)
@@ -162,7 +161,7 @@ public class JobApplicationServiceImpl implements JobApplicationService {
                 .map(e -> new JobApplicationEventVO(
                         e.getId(), e.getFromStatus(), JobApplicationStatus.labelOf(e.getFromStatus()),
                         e.getToStatus(), JobApplicationStatus.labelOf(e.getToStatus()),
-                        e.getNote(), TimeUtil.toInstant(e.getOccurredAt())))
+                        e.getNote(), e.getOccurredAt()))
                 .toList();
         return new JobApplicationDetailVO(toVO(app, now, threshold), timeline);
     }
@@ -186,7 +185,7 @@ public class JobApplicationServiceImpl implements JobApplicationService {
         patch.setJobDescription(dto.jobDescription());
         patch.setNote(dto.note());
         if (dto.appliedAt() != null) {
-            patch.setAppliedAt(TimeUtil.fromEpochMilli(dto.appliedAt()));
+            patch.setAppliedAt(Instant.ofEpochMilli(dto.appliedAt()));
         }
 
         boolean unbindResume = false;
@@ -214,7 +213,7 @@ public class JobApplicationServiceImpl implements JobApplicationService {
                     .set(JobApplication::getResumeTitle, null));
         }
         applicationMapper.updateById(patch);
-        return toVO(applicationMapper.selectById(id), TimeUtil.nowUtc(), DEFAULT_STALE_DAYS);
+        return toVO(applicationMapper.selectById(id), Instant.now(), DEFAULT_STALE_DAYS);
     }
 
     /**
@@ -230,10 +229,10 @@ public class JobApplicationServiceImpl implements JobApplicationService {
         JobApplicationStatus target = JobApplicationStatus.of(dto.status());
         String fromStatus = app.getStatus();
         if (target.getCode().equals(fromStatus)) {
-            return toVO(app, TimeUtil.nowUtc(), DEFAULT_STALE_DAYS);
+            return toVO(app, Instant.now(), DEFAULT_STALE_DAYS);
         }
 
-        LocalDateTime now = TimeUtil.nowUtc();
+        Instant now = Instant.now();
         // 条件更新：仅当数据库中的状态仍为读取时的旧状态才生效，否则说明已被并发修改
         int rows = applicationMapper.update(Wrappers.<JobApplication>lambdaUpdate()
                 .eq(JobApplication::getId, id)
@@ -270,7 +269,7 @@ public class JobApplicationServiceImpl implements JobApplicationService {
     @Override
     public JobApplicationBoardVO board(int staleDays) {
         int threshold = normalizeStaleDays(staleDays);
-        LocalDateTime now = TimeUtil.nowUtc();
+        Instant now = Instant.now();
         List<JobApplicationVO> all = selectByCurrentUser().stream()
                 .map(app -> toVO(app, now, threshold))
                 .toList();
@@ -409,7 +408,7 @@ public class JobApplicationServiceImpl implements JobApplicationService {
      * 写入状态变更事件
      */
     private void insertEvent(JobApplication app, String fromStatus, String toStatus,
-                             String note, LocalDateTime occurredAt) {
+                             String note, Instant occurredAt) {
         JobApplicationEvent event = new JobApplicationEvent();
         event.setApplicationId(app.getId());
         event.setUserId(app.getUserId());
@@ -425,11 +424,11 @@ public class JobApplicationServiceImpl implements JobApplicationService {
      */
     private void collectStageDurations(List<JobApplicationEvent> timeline,
                                        Map<String, List<Double>> stageDurations) {
-        LocalDateTime now = TimeUtil.nowUtc();
+        Instant now = Instant.now();
         for (int i = 0; i < timeline.size(); i++) {
             JobApplicationEvent current = timeline.get(i);
-            LocalDateTime start = current.getOccurredAt();
-            LocalDateTime end = i + 1 < timeline.size() ? timeline.get(i + 1).getOccurredAt() : now;
+            Instant start = current.getOccurredAt();
+            Instant end = i + 1 < timeline.size() ? timeline.get(i + 1).getOccurredAt() : now;
             if (start == null || end == null) {
                 continue;
             }
@@ -445,7 +444,7 @@ public class JobApplicationServiceImpl implements JobApplicationService {
     /**
      * 构造看板卡片，附带无进展天数与跟进建议
      */
-    private JobApplicationVO toVO(JobApplication app, LocalDateTime now, int staleDays) {
+    private JobApplicationVO toVO(JobApplication app, Instant now, int staleDays) {
         JobApplicationStatus status = JobApplicationStatus.fromCodeOrNull(app.getStatus());
         String statusCode = status == null ? app.getStatus() : status.getCode();
         String statusLabel = status == null ? app.getStatus() : status.getLabel();
@@ -460,9 +459,9 @@ public class JobApplicationServiceImpl implements JobApplicationService {
         return new JobApplicationVO(app.getId(), app.getResumeId(), app.getResumeTitle(),
                 app.getCompany(), app.getJobTitle(), app.getJobDescription(),
                 statusCode, statusLabel,
-                TimeUtil.toInstant(app.getAppliedAt()), TimeUtil.toInstant(app.getStatusChangedAt()),
+                app.getAppliedAt(), app.getStatusChangedAt(),
                 daysSinceApplied, daysInStatus, stale, reminder, app.getNote(),
-                TimeUtil.toInstant(app.getCreatedAt()), TimeUtil.toInstant(app.getUpdatedAt()));
+                app.getCreatedAt(), app.getUpdatedAt());
     }
 
     /**
@@ -481,7 +480,7 @@ public class JobApplicationServiceImpl implements JobApplicationService {
     /**
      * 两个时间点之间的天数差，保留一位小数
      */
-    private double daysBetween(LocalDateTime start, LocalDateTime end) {
+    private double daysBetween(Instant start, Instant end) {
         long minutes = ChronoUnit.MINUTES.between(start, end);
         return round1(Math.max(minutes, 0) / 1440.0);
     }

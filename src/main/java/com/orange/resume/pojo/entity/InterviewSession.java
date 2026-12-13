@@ -9,7 +9,7 @@ import com.baomidou.mybatisplus.extension.handlers.JacksonTypeHandler;
 import lombok.Data;
 
 import java.math.BigDecimal;
-import java.time.LocalDateTime;
+import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 
@@ -44,7 +44,7 @@ public class InterviewSession {
     @TableField("currentRound")
     private Integer currentRound;
 
-    private LocalDateTime startedAt;
+    private Instant startedAt;
 
     private BigDecimal totalScore;
 
@@ -64,8 +64,8 @@ public class InterviewSession {
     private Integer durationSec;
 
     @TableField(fill = FieldFill.INSERT)
-    private LocalDateTime createdAt;
+    private Instant createdAt;
 
     @TableField(fill = FieldFill.INSERT_UPDATE)
-    private LocalDateTime updatedAt;
+    private Instant updatedAt;
 }

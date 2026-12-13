@@ -13,7 +13,6 @@ import com.orange.resume.pojo.entity.AiSessionMessage;
 import com.orange.resume.service.AiSessionService;
 import com.orange.resume.service.ChatStreamService;
 import com.orange.resume.utils.SseHelper;
-import com.orange.resume.utils.TimeUtil;
 import dev.langchain4j.model.chat.response.ChatResponse;
 import dev.langchain4j.model.output.TokenUsage;
 import dev.langchain4j.service.tool.ToolExecution;
@@ -22,6 +21,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -194,7 +194,7 @@ public class ChatStreamServiceImpl implements ChatStreamService {
         sessionMapper.update(null, Wrappers.<AiSession>lambdaUpdate()
                 .eq(AiSession::getId, session.getId())
                 .set(AiSession::getTitle, title)
-                .set(AiSession::getUpdatedAt, TimeUtil.nowUtc()));
+                .set(AiSession::getUpdatedAt, Instant.now()));
         session.setTitle(title);
     }
 

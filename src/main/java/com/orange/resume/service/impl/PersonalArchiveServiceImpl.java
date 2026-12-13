@@ -13,7 +13,6 @@ import com.orange.resume.pojo.entity.PersonalArchive;
 import com.orange.resume.pojo.vo.PersonalArchiveVO;
 import com.orange.resume.security.LoginUser;
 import com.orange.resume.service.PersonalArchiveService;
-import com.orange.resume.utils.TimeUtil;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
@@ -98,8 +97,8 @@ public class PersonalArchiveServiceImpl implements PersonalArchiveService {
                         }),
                 entity.getSkills(),
                 entity.getVersion(),
-                TimeUtil.toInstant(entity.getCreatedAt()),
-                TimeUtil.toInstant(entity.getUpdatedAt())
+                entity.getCreatedAt(),
+                entity.getUpdatedAt()
         );
     }
 

@@ -7,7 +7,7 @@ import com.baomidou.mybatisplus.annotation.TableId;
 import com.baomidou.mybatisplus.annotation.TableName;
 import lombok.Data;
 
-import java.time.LocalDateTime;
+import java.time.Instant;
 
 /**
  * 投递记录实体，对应 job_application 表（列名为驼峰命名）
@@ -44,17 +44,17 @@ public class JobApplication {
 
     /** 投递日期 */
     @TableField("appliedAt")
-    private LocalDateTime appliedAt;
+    private Instant appliedAt;
 
     /** 进入当前状态的时间，用于计算无进展天数 */
     @TableField("statusChangedAt")
-    private LocalDateTime statusChangedAt;
+    private Instant statusChangedAt;
 
     private String note;
 
     @TableField(value = "createdAt", fill = FieldFill.INSERT)
-    private LocalDateTime createdAt;
+    private Instant createdAt;
 
     @TableField(value = "updatedAt", fill = FieldFill.INSERT_UPDATE)
-    private LocalDateTime updatedAt;
+    private Instant updatedAt;
 }

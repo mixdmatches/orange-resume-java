@@ -15,7 +15,6 @@ import com.orange.resume.pojo.vo.InterviewListVO;
 import com.orange.resume.service.InterviewService;
 import com.orange.resume.security.LoginUser;
 import com.orange.resume.utils.SseHelper;
-import com.orange.resume.utils.TimeUtil;
 import dev.langchain4j.model.output.TokenUsage;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -25,7 +24,7 @@ import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 import java.math.BigDecimal;
 import java.time.Duration;
-import java.time.LocalDateTime;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -125,8 +124,8 @@ public class InterviewServiceImpl implements InterviewService {
                 interview.getCurrentRound(),
                 interview.getQuestionCount(),
                 interview.getTotalScore(),
-                TimeUtil.toInstant(session.getCreatedAt()),
-                TimeUtil.toInstant(session.getUpdatedAt()));
+                session.getCreatedAt(),
+                session.getUpdatedAt());
     }
 
     @Override
@@ -178,8 +177,8 @@ public class InterviewServiceImpl implements InterviewService {
                 "promptTokens", promptTokens,
                 "completionTokens", completionTokens,
                 "totalTokens", promptTokens + completionTokens));
-        result.put("createdAt", TimeUtil.toInstant(session.getCreatedAt()));
-        result.put("updatedAt", TimeUtil.toInstant(session.getUpdatedAt()));
+        result.put("createdAt", session.getCreatedAt());
+        result.put("updatedAt", session.getUpdatedAt());
         return result;
     }
 
@@ -202,7 +201,7 @@ public class InterviewServiceImpl implements InterviewService {
         }
         InterviewSession upd = new InterviewSession();
         upd.setSessionId(id);
-        upd.setStartedAt(TimeUtil.nowUtc());
+        upd.setStartedAt(Instant.now());
         interviewMapper.updateById(upd);
 
         SseEmitter emitter = new SseEmitter(0L);
@@ -537,7 +536,7 @@ public class InterviewServiceImpl implements InterviewService {
         }
         InterviewSession upd = new InterviewSession();
         upd.setSessionId(sessionId);
-        upd.setStartedAt(TimeUtil.nowUtc());
+        upd.setStartedAt(Instant.now());
         interviewMapper.updateById(upd);
     }
 
@@ -569,11 +568,11 @@ public class InterviewServiceImpl implements InterviewService {
 
     /** 面试时长（秒）：从开始时间到此刻，缺失开始时间时返回 null */
     private Integer durationSecOf(InterviewSession interview) {
-        LocalDateTime startedAt = interview == null ? null : interview.getStartedAt();
+        Instant startedAt = interview == null ? null : interview.getStartedAt();
         if (startedAt == null) {
             return null;
         }
-        long seconds = Duration.between(startedAt, TimeUtil.nowUtc()).getSeconds();
+        long seconds = Duration.between(startedAt, Instant.now()).getSeconds();
         return (int) Math.max(0L, seconds);
     }
 
@@ -606,9 +605,9 @@ public class InterviewServiceImpl implements InterviewService {
         result.put("summary", interview.getSummary());
         result.put("scoreDetail", interview.getScoreDetail());
         result.put("durationSec", interview.getDurationSec());
-        result.put("startedAt", TimeUtil.toInstant(interview.getStartedAt()));
-        result.put("createdAt", TimeUtil.toInstant(session.getCreatedAt()));
-        result.put("updatedAt", TimeUtil.toInstant(session.getUpdatedAt()));
+        result.put("startedAt", interview.getStartedAt());
+        result.put("createdAt", session.getCreatedAt());
+        result.put("updatedAt", session.getUpdatedAt());
         return result;
     }
 

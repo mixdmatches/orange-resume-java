@@ -7,7 +7,7 @@ import com.baomidou.mybatisplus.annotation.TableId;
 import com.baomidou.mybatisplus.annotation.TableName;
 import lombok.Data;
 
-import java.time.LocalDateTime;
+import java.time.Instant;
 
 /**
  * 投递状态变更事件，对应 job_application_event 表（列名为驼峰命名）
@@ -38,8 +38,8 @@ public class JobApplicationEvent {
 
     /** 进入 toStatus 的时间 */
     @TableField("occurredAt")
-    private LocalDateTime occurredAt;
+    private Instant occurredAt;
 
     @TableField(value = "createdAt", fill = FieldFill.INSERT)
-    private LocalDateTime createdAt;
+    private Instant createdAt;
 }
