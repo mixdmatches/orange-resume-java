@@ -1,0 +1,10 @@
+# 服务器上部署用：redis 由已有的独立容器提供，mysql 走宿主机，所以这里只有 app 一个服务
+services:
+  app:
+    image: ghcr.io/mixdmatches/orange-resume-java:latest
+    container_name: orange-resume-app
+    restart: always
+    # 直接使用宿主机网络，localhost 就是服务器本身，方便连宿主机 mysql 和 docker 里的 redis
+    network_mode: host
+    env_file: .env
+    pull_policy: always

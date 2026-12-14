@@ -3,6 +3,7 @@ target/
 *.iml
 .vscode/
 .env.local
+.env
 logs/
 *.log
 .DS_Store

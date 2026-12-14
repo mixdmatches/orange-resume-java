@@ -1,0 +1,13 @@
+target/
+.idea/
+.vscode/
+*.iml
+.git/
+.env.local
+.env
+logs/
+*.log
+docs/
+.workbuddy/
+.github/
+docker-compose.yml
