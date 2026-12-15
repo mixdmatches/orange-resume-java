@@ -7,4 +7,3 @@ services:
     # 直接使用宿主机网络，localhost 就是服务器本身，方便连宿主机 mysql 和 docker 里的 redis
     network_mode: host
     env_file: .env
-    pull_policy: always
